@@ -1,0 +1,271 @@
+/* ============================================================
+   TELAR — tarjetas perforadas sobre hierro; latón y tinta roja.
+   ============================================================ */
+
+:root[data-theme="telar"] {
+  --bg: #1c1a17;
+  --surface: #ece2c6;
+  --surface-2: #e3d7b6;
+  --field: #f5eedb;
+  --ink: #211d18;
+  --muted: #6e6352;
+  --line: #bfae86;
+  --accent: #b23a2b;
+  --accent-2: #b8892b;
+  --on-accent: #f7efdb;
+  --ok: #3d6b3a;
+  --warn: #9a6a12;
+  --danger: #a12a1f;
+
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-body: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --radius: 0;
+  --radius-sm: 0;
+  --radius-btn: 0;
+  --radius-pill: 0;
+  --gap: 1.2rem;
+  --panel-border: 0;
+  --shadow: 0 2px 0 #8c7a52, 0 18px 30px -16px rgba(0, 0, 0, 0.7);
+  --h2-size: 0.95rem;
+  --h2-weight: 800;
+  --h2-tracking: 0.16em;
+  --h2-case: uppercase;
+}
+
+[data-theme="telar"] body {
+  color: var(--ink);
+  background-color: var(--bg);
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 9px),
+    radial-gradient(ellipse at top, #2b2720, #15130f 70%);
+}
+
+/* Fuera de los paneles, el texto va claro sobre hierro */
+[data-theme="telar"] .topbar,
+[data-theme="telar"] .foot,
+[data-theme="telar"] .connect-hero {
+  color: #efe5cb;
+  --muted: #a89a7c;
+  --line: #4a4234;
+}
+[data-theme="telar"] .brand h1 {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 1.4rem;
+}
+[data-theme="telar"] .tagline {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--accent-2);
+}
+
+/* Paneles = tarjetas perforadas: esquina cortada + fila de agujeros guía */
+[data-theme="telar"] .panel,
+[data-theme="telar"] .connect-card {
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%);
+  background-image:
+    radial-gradient(circle, #1c1a17 0 3.2px, transparent 3.6px),
+    linear-gradient(transparent, transparent);
+  background-size: 18px 18px, auto;
+  background-repeat: repeat-x, no-repeat;
+  background-position: 10px 8px, 0 0;
+  padding-top: 2rem;
+}
+[data-theme="telar"] .panel h2 {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--surface);
+  padding: 0.2rem 0.55rem;
+}
+
+[data-theme="telar"] .btn {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  font-size: 0.74rem;
+  letter-spacing: 0.1em;
+  border-width: 2px;
+}
+[data-theme="telar"] .btn-primary {
+  background: var(--accent);
+  border-color: var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+[data-theme="telar"] .btn-primary:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+[data-theme="telar"] .topbar .btn-ghost,
+[data-theme="telar"] .foot .btn-ghost {
+  color: #efe5cb;
+}
+
+[data-theme="telar"] .bal-num {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+[data-theme="telar"] .net {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+  font-family: var(--font-mono);
+}
+
+/* Anatomía: Almacén → Molino → Almacén */
+[data-theme="telar"] .an-item {
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--ink);
+}
+[data-theme="telar"] .an-item.is-script {
+  border-left-color: var(--accent);
+  background: var(--field);
+}
+[data-theme="telar"] .an-mill {
+  background: #2a251e;
+  color: #efe5cb;
+  border: 2px solid var(--accent-2);
+  --muted: #b9a982;
+  position: relative;
+  overflow: hidden;
+}
+[data-theme="telar"] .an-mill::before {
+  /* engranaje de latón */
+  content: "";
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #2a251e 0 6px, transparent 6.5px),
+    repeating-conic-gradient(var(--accent-2) 0 15deg, transparent 15deg 30deg);
+  -webkit-mask: radial-gradient(circle, #000 0 17px, transparent 17.5px);
+  mask: radial-gradient(circle, #000 0 17px, transparent 17.5px);
+  animation: gear 6s linear infinite;
+  animation-play-state: paused;
+}
+[data-theme="telar"] .phase-building .an-mill::before,
+[data-theme="telar"] .phase-confirming .an-mill::before,
+[data-theme="telar"] .phase-submitting .an-mill::before {
+  animation-play-state: running;
+  animation-duration: 1.4s;
+}
+@keyframes gear {
+  to {
+    transform: rotate(360deg);
+  }
+}
+[data-theme="telar"] .an-mill-title {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-weight: 800;
+  color: var(--accent-2);
+}
+[data-theme="telar"] .an-chip {
+  border-color: #6b5c3e;
+  color: #efe5cb;
+}
+[data-theme="telar"] .an-chip.script {
+  color: #f0b9a8;
+  border-color: #f0b9a8;
+}
+[data-theme="telar"] .an-chip.mint {
+  color: #b9d9a0;
+  border-color: #b9d9a0;
+}
+[data-theme="telar"] .an-chip.burn {
+  color: #f0a69a;
+  border-color: #f0a69a;
+}
+[data-theme="telar"] .an-flow path {
+  stroke: var(--ink);
+  stroke-dasharray: 2 6;
+  stroke-width: 3;
+}
+[data-theme="telar"] .tx-explain {
+  background: var(--field);
+  border: 1px dashed var(--line);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+/* pasos = agujeros que se perforan */
+[data-theme="telar"] .step-dot {
+  border-radius: 2px;
+  width: 12px;
+  height: 18px;
+  margin-top: -2px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+[data-theme="telar"] .step-done .step-dot {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+[data-theme="telar"] .step-done::before,
+[data-theme="telar"] .step-now::before {
+  background: var(--ink);
+}
+[data-theme="telar"] .step::before {
+  top: 7px;
+  height: 1px;
+  background: var(--line);
+}
+[data-theme="telar"] .step-label {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+}
+
+[data-theme="telar"] .gift {
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--accent-2);
+}
+[data-theme="telar"] .utxo {
+  border-bottom: 1px solid var(--line);
+}
+
+[data-theme="telar"] .theme-switcher {
+  background: #2a251e;
+  border-color: #4a4234;
+}
+[data-theme="telar"] .ts-opt {
+  color: #efe5cb;
+}
+[data-theme="telar"] .ts-opt.on {
+  background: var(--accent-2);
+  color: var(--ink);
+}
+[data-theme="telar"] .connect-hero h2 {
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+[data-theme="telar"] .connect-error {
+  color: #f0a69a;
+}
+
+/* glyph: tarjeta perforada */
+[data-theme="telar"] .g-card {
+  fill: var(--field);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+[data-theme="telar"] .g-hole {
+  fill: var(--ink);
+}
+[data-theme="telar"] .g-dot {
+  fill: var(--line);
+}
+[data-theme="telar"] .bm-a {
+  fill: #ece2c6;
+}
+[data-theme="telar"] .bm-b {
+  fill: #1c1a17;
+}

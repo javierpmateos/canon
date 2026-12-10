@@ -1,0 +1,225 @@
+/* ============================================================
+   NOTA G — papel, tinta y la tabla de operaciones de Lovelace.
+   ============================================================ */
+
+:root[data-theme="notag"] {
+  --bg: #f3ecdf;
+  --surface: #fbf7ef;
+  --surface-2: #f6f0e3;
+  --field: #fffdf8;
+  --ink: #1b2a4a;
+  --muted: #6b6a6e;
+  --line: #d6cbb5;
+  --accent: #c8452b;
+  --accent-2: #7a5c2e;
+  --on-accent: #fffaf2;
+  --ok: #2f6f4f;
+  --warn: #a5671a;
+  --danger: #a82d22;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Newsreader", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --radius: 3px;
+  --radius-sm: 2px;
+  --radius-btn: 2px;
+  --radius-pill: 999px;
+  --gap: 1.1rem;
+  --panel-border: 1px solid #d6cbb5;
+  --shadow: 0 1px 0 #e6dcc8, 0 12px 28px -18px rgba(27, 42, 74, 0.35);
+  --h2-size: 1.25rem;
+  --h2-weight: 400;
+}
+
+[data-theme="notag"] body {
+  font-size: 16px;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(200, 69, 43, 0.05), transparent 40%),
+    radial-gradient(circle at 85% 80%, rgba(27, 42, 74, 0.06), transparent 45%),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(27, 42, 74, 0.045) 31px 32px);
+}
+
+/* margen rojo de cuaderno */
+[data-theme="notag"] .panel {
+  padding-left: 2.1rem;
+}
+[data-theme="notag"] .panel::before {
+  content: "";
+  position: absolute;
+  left: 1.1rem;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(200, 69, 43, 0.55);
+  box-shadow: 3px 0 0 rgba(200, 69, 43, 0.22);
+}
+[data-theme="notag"] .panel h2 {
+  font-style: italic;
+  border-bottom: 1px solid var(--ink);
+  padding-bottom: 0.35rem;
+}
+
+[data-theme="notag"] .brand h1 {
+  font-style: italic;
+  font-weight: 400;
+  font-size: 2rem;
+  letter-spacing: -0.01em;
+}
+[data-theme="notag"] .tagline {
+  font-style: italic;
+}
+[data-theme="notag"] .bal-num {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
+[data-theme="notag"] .btn {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+[data-theme="notag"] .btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+[data-theme="notag"] .btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* La anatomía como tabla de operaciones */
+[data-theme="notag"] .anatomy {
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  padding: 0.6rem 0;
+  gap: 0;
+}
+[data-theme="notag"] .an-col {
+  padding: 0 0.6rem;
+}
+[data-theme="notag"] .an-col + .an-mid,
+[data-theme="notag"] .an-mid + .an-col {
+  border-left: 1px solid var(--ink);
+}
+[data-theme="notag"] .an-col h4 {
+  font-family: var(--font-display);
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.85rem;
+  color: var(--ink);
+  font-weight: 400;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.25rem;
+}
+[data-theme="notag"] .an-item {
+  border: 0;
+  border-bottom: 1px dotted var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+[data-theme="notag"] .an-item.is-script {
+  background: transparent;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+[data-theme="notag"] .an-mid {
+  padding: 0 0.6rem;
+}
+[data-theme="notag"] .an-mill {
+  border: 3px double var(--ink);
+  border-radius: 0;
+  background: var(--surface);
+}
+[data-theme="notag"] .an-mill-title {
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.05rem;
+}
+[data-theme="notag"] .an-flow {
+  display: none;
+}
+[data-theme="notag"] .tx-explain {
+  background: transparent;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  font-style: italic;
+}
+
+/* pasos como numeración romana */
+[data-theme="notag"] .step {
+  counter-increment: step;
+}
+[data-theme="notag"] .step-dot {
+  width: 22px;
+  height: 22px;
+  margin-top: -3px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 0.72rem;
+  border-width: 1px;
+}
+[data-theme="notag"] .step-dot::after {
+  content: counter(step, lower-roman);
+}
+[data-theme="notag"] .step-done .step-dot {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+[data-theme="notag"] .step-done::before,
+[data-theme="notag"] .step-now::before {
+  background: var(--ink);
+}
+
+[data-theme="notag"] .gift {
+  background: var(--field);
+  border-style: solid;
+}
+[data-theme="notag"] .connect-card {
+  border-top: 3px solid var(--ink);
+}
+[data-theme="notag"] .connect-hero h2 {
+  font-style: italic;
+  font-weight: 400;
+}
+
+/* glyph: sello de tinta */
+[data-theme="notag"] .g-ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+[data-theme="notag"] .g-ink {
+  stroke: var(--ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+[data-theme="notag"] .g-ink-light {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+[data-theme="notag"] .g-accent {
+  fill: var(--accent);
+  opacity: 0.85;
+}
+[data-theme="notag"] .bm-a {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+[data-theme="notag"] .bm-b {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+[data-theme="notag"] .bm-c {
+  fill: var(--ink);
+}

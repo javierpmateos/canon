@@ -49,3 +49,30 @@ clean:
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# --- Frontend (Vite + React, in app/) ---
+# Modes: in-browser demo chain, Yaci devnet, CIP-30 wallet on preprod (Demeter key in app/.env).
+# Open the dApp at http://localhost:5173
+frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · Vite{{NORMAL}}'
+    cd app && ([ -d node_modules ] || npm install) && ([ -f .env ] || cp .env.example .env) && npx vite --port 5173
+
+# Typecheck and build the frontend for production
+build-frontend: build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
+    cd app && ([ -d node_modules ] || npm install) && npx tsc -p . && npx vite build
+
+# --- Security suite (see SECURITY.md) ---
+# Mutation testing: weaken each validator check and expect a test to fail.
+security-mutate:
+    @echo '{{BOLD + CYAN}}▶ security · mutation testing · Aiken{{NORMAL}}'
+    python3 security/mutate.py on-chain/validators/giftcard.ak
+
+# Differential + stateful fuzzing + attacks against the real vesting validator.
+security-fuzz seed="20261210" runs="40":
+    @echo '{{BOLD + CYAN}}▶ security · vesting fuzz · Scalus offline{{NORMAL}}'
+    cd app && ([ -d node_modules ] || npm install) && npx tsx security/vesting-fuzz.ts --seed {{seed}} --runs {{runs}} --why
+
+# Attack tests + mutation testing + vesting fuzz
+security: test-on-chain security-mutate security-fuzz
+    @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Security suite passed  {{NORMAL}}'
