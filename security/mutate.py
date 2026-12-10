@@ -22,6 +22,7 @@ import argparse
 import json
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -103,6 +104,11 @@ def mutants_for_line(line: str) -> list[tuple[str, str]]:
             n = int(m.group(1))
             out.append((f"literal {n}→{n + 1}", indent + body[: m.start()] + str(n + 1) + body[m.end():]))
 
+    # 5b. A clause of a multi-line `and { ... }` / `or { ... }` block becomes
+    #     True (inside `and`) — the clause is no longer checked.
+    if body.endswith(",") and not re.match(r"^(let|expect|when|fn|use|pub|//|[A-Z]\w*\s*\{|\.\.)", body) and ":" not in body.split("(")[0]:
+        out.append(("clause→True", indent + "True,"))
+
     # 5a. Drop a boolean negation `!x` (e.g. `!settings.pause_protocol`).
     for m in re.finditer(r"(?<![!=<>])!(?=[A-Za-z_(])", body):
         out.append(("drop-negation", indent + body[: m.start()] + body[m.end():]))
@@ -147,10 +153,14 @@ def validator_lines(src: list[str]) -> list[int]:
     return idxs
 
 
+WHOLE_FILE = False
+
+
 def collect(file: Path) -> list[Mutant]:
     src = file.read_text().splitlines()
     out = []
-    for i in validator_lines(src):
+    lines = range(len(src)) if WHOLE_FILE or file.parent.name == "lib" or "/lib/" in str(file) else validator_lines(src)
+    for i in lines:
         for op, mutated in mutants_for_line(src[i]):
             out.append(Mutant(file, i + 1, op, src[i].strip(), mutated))
     return out
@@ -191,7 +201,10 @@ def main() -> int:
     ap.add_argument("--aiken", default="aiken", help="command to run aiken (default: aiken)")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--report", type=Path, default=Path("security/mutation-report.md"))
+    ap.add_argument("--whole-file", action="store_true", help="mutate every line, not only validator blocks (files under lib/ always are)")
     args = ap.parse_args()
+    global WHOLE_FILE
+    WHOLE_FILE = args.whole_file
 
     aiken = shlex.split(args.aiken)
     mutants: list[Mutant] = []
@@ -211,6 +224,14 @@ def main() -> int:
 
     results: list[tuple[Mutant, str, str]] = []
     originals = {m.file: m.file.read_text() for m in mutants}
+
+    # A kill (SIGTERM/SIGHUP) must still restore the sources: turn it into an
+    # exception so the `finally` below runs.
+    def _interrupted(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _interrupted)
     t0 = time.time()
     try:
         for n, m in enumerate(mutants, 1):

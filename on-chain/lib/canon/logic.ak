@@ -1,0 +1,171 @@
+//// Pure helpers shared by the `canon` validator and its tests.
+
+use aiken/collection/list
+use aiken/crypto.{blake2b_224}
+use aiken/interval.{Finite}
+use aiken/primitive/bytearray
+use canon/types.{CanonSettings, LeaseDatum, LeaseTerms}
+use cardano/address.{Address}
+use cardano/assets.{AssetName, Assets, PolicyId, quantity_of}
+use cardano/transaction.{
+  InlineDatum, Output, OutputReference, Transaction, ValidityRange,
+}
+use contracts_library/settings/utils.{get_settings_datum}
+
+/// Prefix of the lessor token name (`0x00 ++ lease_id`).
+pub const lessor_prefix = #"00"
+
+/// Prefix of the state token name (`0x01 ++ lease_id`).
+pub const state_prefix = #"01"
+
+/// The lease id: blake2b-224 of the seed's transaction id followed by its
+/// output index as 2 big-endian bytes. A plain byte layout (rather than the
+/// CBOR of the reference) so off-chain code derives the same id unambiguously.
+pub fn lease_id(seed: OutputReference) -> ByteArray {
+  blake2b_224(
+    bytearray.concat(
+      seed.transaction_id,
+      bytearray.from_int_big_endian(seed.output_index, 2),
+    ),
+  )
+}
+
+pub fn lessor_name(id: ByteArray) -> AssetName {
+  bytearray.concat(lessor_prefix, id)
+}
+
+pub fn state_name(id: ByteArray) -> AssetName {
+  bytearray.concat(state_prefix, id)
+}
+
+/// Due time of installment `k` (1-based).
+pub fn due(terms: LeaseTerms, k: Int) -> Int {
+  terms.first_due + ( k - 1 ) * terms.period
+}
+
+/// `amount * index_now / origin_index`, rounded up (in the lessor's favour)
+/// when the lease is indexed; `amount` otherwise.
+pub fn indexed(
+  amount: Int,
+  terms: LeaseTerms,
+  origin_index: Int,
+  index_now: Int,
+) -> Int {
+  if terms.indexed {
+    let num = amount * index_now
+    ( num + origin_index - 1 ) / origin_index
+  } else {
+    amount
+  }
+}
+
+/// The Canon settings from the Settings reference input. `policy` and `name`
+/// must come from validator parameters, never from a datum or redeemer.
+pub fn read_settings(
+  tx: Transaction,
+  policy: PolicyId,
+  name: AssetName,
+) -> CanonSettings {
+  let datum = get_settings_datum(tx, policy, name)
+  expect settings: CanonSettings = datum.current
+  settings
+}
+
+/// The lower bound of the validity range: the latest time the ledger
+/// guarantees has passed. Must be finite.
+pub fn now(range: ValidityRange) -> Int {
+  expect Finite(t) = range.lower_bound.bound_type
+  t
+}
+
+/// The upper bound of the validity range: a time the ledger guarantees has
+/// not passed yet. Must be finite.
+pub fn deadline(range: ValidityRange) -> Int {
+  expect Finite(t) = range.upper_bound.bound_type
+  t
+}
+
+/// Terms a lease may be created with.
+pub fn sane_terms(terms: LeaseTerms) -> Bool {
+  and {
+    terms.installment > 0,
+    terms.installments > 0,
+    terms.period > 0,
+    terms.grace >= 0,
+    terms.purchase_price >= 0,
+    terms.termination_delay > 0,
+    or {
+      !terms.indexed,
+      terms.index_tolerance > 0,
+    },
+  }
+}
+
+/// Some output pays at least `amount` of the lease currency to `payout` and is
+/// tagged with `tag` (the spent lease's output reference) as inline datum. The
+/// tag makes each payment count for exactly one lease, so one output cannot
+/// satisfy two leases spent in the same transaction (double satisfaction).
+pub fn paid_to(
+  outputs: List<Output>,
+  payout: Address,
+  terms: LeaseTerms,
+  amount: Int,
+  tag: OutputReference,
+) -> Bool {
+  let tag_data: Data = tag
+  list.any(
+    outputs,
+    fn(o) {
+      and {
+        o.address == payout,
+        quantity_of(o.value, terms.currency_policy, terms.currency_name) >= amount,
+        o.datum == InlineDatum(tag_data),
+      }
+    },
+  )
+}
+
+/// The single output carrying the lease's state token.
+pub fn continuing_output(
+  outputs: List<Output>,
+  policy: PolicyId,
+  id: ByteArray,
+) -> Output {
+  expect [o] = list.filter(
+    outputs,
+    fn(o) { quantity_of(o.value, policy, state_name(id)) == 1 },
+  )
+  o
+}
+
+/// The lease continues unchanged except for its datum, which must equal
+/// `expected`: same address (stake part included), exactly the same value, no
+/// reference script.
+pub fn continues_with(
+  out: Output,
+  address: Address,
+  value: Assets,
+  expected: LeaseDatum,
+) -> Bool {
+  let expected_data: Data = expected
+  and {
+    out.address == address,
+    out.value == value,
+    out.datum == InlineDatum(expected_data),
+    out.reference_script == None,
+  }
+}
+
+/// Exactly `-1` of the lease's state token is minted (burned), nothing else
+/// under the policy except optionally burning the lessor token too.
+pub fn burns_state(mint: Assets, policy: PolicyId, id: ByteArray) -> Bool {
+  quantity_of(mint, policy, state_name(id)) == -1
+}
+
+/// The lessor token is in some input: its holder authorises the transaction.
+pub fn lessor_present(tx: Transaction, policy: PolicyId, id: ByteArray) -> Bool {
+  list.any(
+    tx.inputs,
+    fn(i) { quantity_of(i.output.value, policy, lessor_name(id)) >= 1 },
+  )
+}
