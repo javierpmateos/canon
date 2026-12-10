@@ -1,0 +1,562 @@
+import {
+  applyParamsToScript,
+  type BuiltTx,
+  type Data,
+  deserializeAddress,
+  deserializeDatum,
+  guard,
+  mBool,
+  mConStr,
+  mConStr0,
+  mConStr1,
+  mint,
+  mOutputReference,
+  mPubKeyAddress,
+  mScriptAddress,
+  type NetworkInput,
+  output,
+  referenceInput,
+  resolveScriptHash,
+  serializeAddressObj,
+  spend,
+  TxBuilder,
+  type TxWallet,
+  type UTxO,
+  validity,
+} from "@meshsdk/core";
+import { blake2b } from "@noble/hashes/blake2b";
+
+import { findSettingsUtxo, findValidator, type GiftCardProvider, type SettingsRef } from "./contract.js";
+import { bundledBlueprint } from "./blueprint.generated.js";
+import { type CanonConfig, decodeCanonSettings } from "./canon-settings.js";
+
+// Off-chain bindings for the Canon lease validator (on-chain/validators/canon.ak).
+// No Node-only dependencies: usable from the browser frontend and from Node.
+//
+// A lease is one UTxO at the Canon script holding the lessee's deposit and a
+// unique state token; a second unique token, the lessor token, is the lessor
+// position and can be sold like any asset.
+
+import { LANGUAGE_VERSION } from "./contract.js";
+
+// ------------------------------------------------------------------ types
+
+export type Currency = { policyId: string; assetName: string }; // "" / "" = ada
+
+export type LeaseTerms = {
+  currency: Currency;
+  /** Installment before indexation, in the currency's smallest unit. */
+  installment: bigint;
+  installments: number;
+  /** Due time of installment 1 (POSIX ms); then every `period` ms. */
+  firstDue: number;
+  period: number;
+  /** Arrears tolerance before a default may be declared (ms). */
+  grace: number;
+  purchasePrice: bigint;
+  indexed: boolean;
+  /** Max age of the index for a default to be declared (ms; indexed leases). */
+  indexTolerance: number;
+  /** Min time between declaring a default and terminating (ms, > 0). */
+  terminationDelay: number;
+};
+
+export type LegalRef = {
+  /** Hex hash of the signed agreement (e.g. sha256 of the PDF). */
+  agreementHash: string;
+  /** ISO 3166-1 alpha-2, e.g. "AR". */
+  jurisdiction: string;
+  /** Free-form asset reference (serial number, registry id...). */
+  assetReference: string;
+};
+
+export type Lessee = { kind: "key" | "script"; hash: string };
+
+export type LeaseDatum = {
+  leaseId: string;
+  lessee: Lessee;
+  /** Bech32 address receiving installments. */
+  payout: string;
+  terms: LeaseTerms;
+  legal: LegalRef;
+  originIndex: bigint;
+  paid: number;
+  defaultDeclaredAt: number | null;
+};
+
+export type Lease = { utxo: UTxO; datum: LeaseDatum };
+
+export type LeaseStatus = "active" | "arrears" | "defaulted" | "completed";
+
+// ------------------------------------------------------------------ ids and amounts
+
+// Byte helpers without Node's Buffer, so this module runs unchanged in browsers.
+const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
+const hexOf = (s: string) => toHex(new TextEncoder().encode(s));
+const textOf = (hex: string) => new TextDecoder().decode(fromHex(hex));
+
+/** blake2b-224(tx id ++ output index as 2 big-endian bytes): as on chain. */
+export function leaseIdOf(seed: { txHash: string; outputIndex: number }): string {
+  const bytes = new Uint8Array([...fromHex(seed.txHash), (seed.outputIndex >> 8) & 0xff, seed.outputIndex & 0xff]);
+  return toHex(blake2b(bytes, { dkLen: 28 }));
+}
+
+export const lessorName = (leaseId: string) => "00" + leaseId;
+export const stateName = (leaseId: string) => "01" + leaseId;
+
+/** `amount × indexNow / originIndex`, rounded up, if indexed. As on chain. */
+export function indexedAmount(amount: bigint, terms: LeaseTerms, originIndex: bigint, indexNow: bigint): bigint {
+  if (!terms.indexed) return amount;
+  const num = amount * indexNow;
+  return (num + originIndex - 1n) / originIndex;
+}
+
+export const dueAt = (terms: LeaseTerms, k: number) => terms.firstDue + (k - 1) * terms.period;
+
+// Transactions start at a slot boundary. Slots last 1 s and start on whole
+// seconds on mainnet, preprod, preview, Yaci and the demo chain.
+/** The first slot start strictly after `t`: the earliest valid lower bound for
+ * a rule of the form `now > t`. */
+export const firstSlotAfter = (t: number) => Math.floor(t / 1000) * 1000 + 1000;
+/** The first slot start at or after `t`: for rules of the form `now >= t`. */
+export const firstSlotFrom = (t: number) => Math.ceil(t / 1000) * 1000;
+
+/** Validity window of default actions (declare, terminate), in ms. */
+export const DEFAULT_WINDOW_MS = 90_000;
+
+/**
+ * ERC-8348 payment-path liveness for default actions on an indexed lease, as
+ * the validator checks it (on-chain/lib/canon/logic.ak `index_allows_default`):
+ * the window `[from, until]` must end within `tolerance` of the current
+ * observation (rule A), and start at least a recovery grace G = tolerance / 2
+ * after the index became continuously fresh (rule B).
+ *
+ * Returns the earliest window start rule B allows and the latest window end
+ * rule A allows; `null` when the index is unusable.
+ */
+export function indexGate(config: CanonConfig, tolerance: number): { from: number; until: number } | null {
+  if (config.index <= 0n) return null;
+  const grace = Math.floor(tolerance / 2);
+  const regular = config.indexObservedAt - config.indexPreviousObservedAt <= tolerance;
+  return {
+    from: (regular ? config.indexPreviousObservedAt : config.indexObservedAt) + grace,
+    until: config.indexObservedAt + tolerance,
+  };
+}
+
+/** Where a lease stands at `now` (from the schedule, payments and time). With
+ * the protocol `config`, default and termination times also respect the
+ * index liveness rules; `blockedByIndex` says the index must be refreshed. */
+export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
+  status: LeaseStatus;
+  nextDue: number | null;
+  overdue: number;
+  defaultableFrom: number | null;
+  terminableFrom: number | null;
+  blockedByIndex: boolean;
+} {
+  const { terms } = d;
+  if (d.paid >= terms.installments) {
+    return { status: "completed", nextDue: null, overdue: 0, defaultableFrom: null, terminableFrom: null, blockedByIndex: false };
+  }
+  const gate = terms.indexed && config ? indexGate(config, terms.indexTolerance) : null;
+  const gated = (t: number) => (gate ? Math.max(t, firstSlotFrom(gate.from)) : t);
+  const blockedByIndex = terms.indexed && !!config && (gate === null || now > gate.until);
+  let overdue = 0;
+  for (let k = d.paid + 1; k <= terms.installments && dueAt(terms, k) < now; k++) overdue++;
+  const nextDue = dueAt(terms, d.paid + 1);
+  return {
+    status: d.defaultDeclaredAt !== null ? "defaulted" : overdue > 0 ? "arrears" : "active",
+    nextDue,
+    overdue,
+    defaultableFrom: d.defaultDeclaredAt === null ? gated(firstSlotAfter(nextDue + terms.grace)) : null,
+    terminableFrom: d.defaultDeclaredAt !== null ? gated(firstSlotAfter(d.defaultDeclaredAt + terms.terminationDelay)) : null,
+    blockedByIndex,
+  };
+}
+
+// ------------------------------------------------------------------ Plutus data
+
+function addressData(bech32: string): Data {
+  const a = deserializeAddress(bech32);
+  const stake = a.stakeCredentialHash || a.stakeScriptCredentialHash || undefined;
+  const stakeIsScript = !!a.stakeScriptCredentialHash;
+  return a.pubKeyHash
+    ? mPubKeyAddress(a.pubKeyHash, stake, stakeIsScript)
+    : mScriptAddress(a.scriptHash, stake, stakeIsScript);
+}
+
+const credentialData = (c: Lessee): Data => (c.kind === "key" ? mConStr0([c.hash]) : mConStr1([c.hash]));
+const option = (v: Data | null): Data => (v === null ? mConStr1([]) : mConStr0([v]));
+
+export function leaseDatumData(d: LeaseDatum): Data {
+  const t = d.terms;
+  return mConStr0([
+    d.leaseId,
+    credentialData(d.lessee),
+    addressData(d.payout),
+    mConStr0([
+      t.currency.policyId,
+      t.currency.assetName,
+      t.installment,
+      BigInt(t.installments),
+      BigInt(t.firstDue),
+      BigInt(t.period),
+      BigInt(t.grace),
+      t.purchasePrice,
+      mBool(t.indexed),
+      BigInt(t.indexTolerance),
+      BigInt(t.terminationDelay),
+    ]),
+    mConStr0([d.legal.agreementHash, hexOf(d.legal.jurisdiction), hexOf(d.legal.assetReference)]),
+    d.originIndex,
+    BigInt(d.paid),
+    option(d.defaultDeclaredAt === null ? null : BigInt(d.defaultDeclaredAt)),
+  ]);
+}
+
+type Json = {
+  constructor?: number | bigint;
+  fields?: Json[];
+  bytes?: string;
+  int?: number | bigint;
+};
+const c = (v: Json | undefined) => Number(v?.constructor);
+const int = (v: Json | undefined) => BigInt(v!.int!);
+const bytes = (v: Json | undefined) => v!.bytes!;
+
+export function decodeLeaseDatum(cbor: string, networkId: number): LeaseDatum {
+  const j = deserializeDatum<Json>(cbor);
+  const [id, lessee, payout, terms, legal, originIndex, paid, declared] = j.fields!;
+  const t = terms!.fields!;
+  const l = legal!.fields!;
+  return {
+    leaseId: bytes(id),
+    lessee: { kind: c(lessee) === 0 ? "key" : "script", hash: bytes(lessee!.fields![0]) },
+    payout: serializeAddressObj(payout as never, networkId),
+    terms: {
+      currency: { policyId: bytes(t[0]), assetName: bytes(t[1]) },
+      installment: int(t[2]),
+      installments: Number(int(t[3])),
+      firstDue: Number(int(t[4])),
+      period: Number(int(t[5])),
+      grace: Number(int(t[6])),
+      purchasePrice: int(t[7]),
+      indexed: c(t[8]) === 1,
+      indexTolerance: Number(int(t[9])),
+      terminationDelay: Number(int(t[10])),
+    },
+    legal: { agreementHash: bytes(l[0]), jurisdiction: textOf(bytes(l[1])), assetReference: textOf(bytes(l[2])) },
+    originIndex: int(originIndex),
+    paid: Number(int(paid)),
+    defaultDeclaredAt: c(declared) === 0 ? Number(int(declared!.fields![0])) : null,
+  };
+}
+
+// Redeemers (constructor order as in on-chain/lib/canon/types.ak)
+const Originate = (seed: { txHash: string; outputIndex: number }) =>
+  mConStr0([mOutputReference(seed.txHash, seed.outputIndex)]);
+const Burn = mConStr1([]);
+const Pay = mConStr(0, []);
+const Purchase = mConStr(1, []);
+const Return = mConStr(2, []);
+const DeclareDefault = mConStr(3, []);
+const Terminate = mConStr(4, []);
+const SetPayout = (payout: string) => mConStr(5, [addressData(payout)]);
+
+// ------------------------------------------------------------------ contract
+
+export type CanonInput = {
+  provider: GiftCardProvider;
+  network: NetworkInput;
+  /** Pays, signs, receives change. */
+  wallet: TxWallet;
+  /** Canon's Settings instance (index + origination switch). */
+  settings: SettingsRef;
+};
+
+export function canonValidatorCode(): string {
+  if (bundledBlueprint === null) {
+    throw new Error("No blueprint bundled: build the on-chain component, then the off-chain one.");
+  }
+  return findValidator(bundledBlueprint, "canon.canon.mint");
+}
+
+type ValueMap = Record<string, bigint>;
+const valueOf = (u: UTxO): ValueMap =>
+  Object.fromEntries(u.output.amount.map((a) => [a.unit, BigInt(a.quantity)]));
+const unitOf = (cur: Currency) => (cur.policyId === "" ? "lovelace" : cur.policyId + cur.assetName);
+
+export class CanonContract {
+  readonly script: { code: string; version: typeof LANGUAGE_VERSION };
+  readonly policyId: string;
+  readonly address: string;
+  private readonly builder: TxBuilder;
+
+  constructor(private readonly input: CanonInput) {
+    this.builder = new TxBuilder({ network: input.network, provider: input.provider });
+    const code = applyParamsToScript(canonValidatorCode(), [input.settings.policyId, input.settings.tokenName]);
+    this.script = { code, version: LANGUAGE_VERSION };
+    this.policyId = resolveScriptHash(code, LANGUAGE_VERSION);
+    this.address = this.builder.scriptAddress(this.script);
+  }
+
+  private get networkId(): number {
+    return this.address.startsWith("addr_test") ? 0 : 1;
+  }
+
+  lessorUnit = (leaseId: string) => this.policyId + lessorName(leaseId);
+  stateUnit = (leaseId: string) => this.policyId + stateName(leaseId);
+
+  private async settingsUtxo(): Promise<UTxO> {
+    const utxo = await findSettingsUtxo(this.input.provider, this.input.settings);
+    if (!utxo) throw new Error("Canon Settings UTxO not found. Launch Settings first.");
+    return utxo;
+  }
+
+  async indexNow(): Promise<{ utxo: UTxO; index: bigint; observedAt: number; paused: boolean; config: CanonConfig }> {
+    const utxo = await this.settingsUtxo();
+    const { config } = decodeCanonSettings(utxo.output.plutusData!).state;
+    return { utxo, index: config.index, observedAt: config.indexObservedAt, paused: config.originationsPaused, config };
+  }
+
+  /** Window for a default action: checked against the liveness rules first,
+   * so the lessor gets a clear message instead of a script failure. */
+  private async defaultWindow(
+    lease: Lease,
+    now: number,
+    after: number,
+  ): Promise<{ w: { from: number; until: number }; settings: UTxO | null }> {
+    const t = lease.datum.terms;
+    // The schedule rule is `now > after`, judged at the slot-aligned lower bound.
+    if (this.window(now).from <= after) {
+      throw new Error(`Too early: this action opens at ${new Date(firstSlotAfter(after)).toISOString()}`);
+    }
+    // A short window: the default is recorded at its upper bound, so a wide
+    // one would push the termination date later than needed.
+    if (!t.indexed) return { w: this.window(now, DEFAULT_WINDOW_MS), settings: null };
+    const { utxo, config } = await this.indexNow();
+    const gate = indexGate(config, t.indexTolerance);
+    if (!gate) throw new Error("The published index is not usable (zero): no default actions until it is fixed");
+    const span = Math.min(DEFAULT_WINDOW_MS, gate.until - now);
+    if (span < 1_000) throw new Error("The index is stale: publish a fresh index before any default action");
+    const w = this.window(now, span);
+    // The window start is aligned down to a slot, so compare it, not `now`.
+    if (w.from < gate.from) {
+      throw new Error(`Recovery grace after an index update: default actions open at ${new Date(gate.from).toISOString()}`);
+    }
+    return { w, settings: utxo };
+  }
+
+  /** Every genuine lease at the script (UTxOs carrying a Canon state token). */
+  async leases(): Promise<Lease[]> {
+    const utxos = await this.input.provider.fetchAddressUTxOs(this.address);
+    const out: Lease[] = [];
+    for (const u of utxos) {
+      if (!u.output.plutusData) continue;
+      try {
+        const datum = decodeLeaseDatum(u.output.plutusData, this.networkId);
+        if (valueOf(u)[this.stateUnit(datum.leaseId)] === 1n) out.push({ utxo: u, datum });
+      } catch {
+        /* not a lease */
+      }
+    }
+    return out;
+  }
+
+  async lease(leaseId: string): Promise<Lease | undefined> {
+    return (await this.leases()).find((l) => l.datum.leaseId === leaseId);
+  }
+
+  /**
+   * Originate a lease. The wallet is the lessee: it signs the terms and posts
+   * the deposit. The lessor token goes to `lessorAddress`; installments go to
+   * `payout` (default: the lessor address).
+   */
+  async originate(p: {
+    lesseeKeyHash: string;
+    lessorAddress: string;
+    payout?: string;
+    terms: LeaseTerms;
+    legal: LegalRef;
+    deposit: bigint;
+  }): Promise<{ built: BuiltTx; leaseId: string }> {
+    const { utxos } = await this.builder.readPayer(this.input.wallet);
+    const seed = utxos[0];
+    if (!seed) throw new Error("No UTxOs found in wallet");
+    const leaseId = leaseIdOf(seed);
+    const settings = await this.indexNow();
+    if (settings.paused) throw new Error("Originations are paused in Canon Settings");
+    const datum: LeaseDatum = {
+      leaseId,
+      lessee: { kind: "key", hash: p.lesseeKeyHash },
+      payout: p.payout ?? p.lessorAddress,
+      terms: p.terms,
+      legal: p.legal,
+      originIndex: settings.index,
+      paid: 0,
+      defaultDeclaredAt: null,
+    };
+    const built = await this.builder.build(
+      [
+        spend.pubKey({ utxo: seed, label: "seed" }),
+        mint.plutus({
+          script: this.script,
+          redeemer: { data: Originate(seed) },
+          assets: { [lessorName(leaseId)]: 1n, [stateName(leaseId)]: 1n },
+        }),
+        output({
+          address: this.address,
+          value: { lovelace: p.deposit, [this.stateUnit(leaseId)]: 1n },
+          datum: { type: "inline", data: leaseDatumData(datum) },
+          label: "lease",
+        }),
+        output({ address: p.lessorAddress, value: { [this.lessorUnit(leaseId)]: 1n }, label: "lessor token" }),
+        referenceInput({ utxo: settings.utxo, label: "settings" }),
+        guard.pubKey({ keyHash: p.lesseeKeyHash }),
+      ],
+      { payer: this.input.wallet },
+    );
+    return { built, leaseId };
+  }
+
+  /** Time bounds aligned to slot starts, so the script sees exactly them. */
+  private window(now: number, spanMs = 300_000): { from: number; until: number } {
+    const from = this.builder.timeAt(this.builder.slotAt(now, "down"));
+    const until = this.builder.timeAt(this.builder.slotAt(now + spanMs, "down"));
+    return { from, until };
+  }
+
+  private continuing(lease: Lease, datum: LeaseDatum) {
+    return output({
+      address: lease.utxo.output.address,
+      value: valueOf(lease.utxo),
+      datum: { type: "inline", data: leaseDatumData(datum) },
+      label: "lease",
+    });
+  }
+
+  private tagged(lease: Lease, amount: bigint) {
+    const d = lease.datum;
+    return output({
+      address: d.payout,
+      value: { [unitOf(d.terms.currency)]: amount },
+      datum: { type: "inline", data: mOutputReference(lease.utxo.input.txHash, lease.utxo.input.outputIndex) },
+      label: "payment",
+    });
+  }
+
+  private spendLease(lease: Lease, redeemer: Data) {
+    return spend.plutus({ utxo: lease.utxo, script: this.script, redeemer: { data: redeemer }, label: "lease" });
+  }
+
+  private burnState(leaseId: string) {
+    return mint.plutus({ script: this.script, redeemer: { data: Burn }, assets: { [stateName(leaseId)]: -1n } });
+  }
+
+  /** Amount due for the next installment (or the purchase price). */
+  async amountDue(lease: Lease, what: "installment" | "purchase" = "installment"): Promise<bigint> {
+    const t = lease.datum.terms;
+    const base = what === "installment" ? t.installment : t.purchasePrice;
+    if (!t.indexed) return base;
+    return indexedAmount(base, t, lease.datum.originIndex, (await this.indexNow()).index);
+  }
+
+  /** Pay the next installment. Anyone may pay. `now` = chain time (ms). */
+  async pay(lease: Lease, now: number): Promise<BuiltTx> {
+    const d = lease.datum;
+    const next = d.paid + 1;
+    if (next > d.terms.installments) throw new Error("Every installment is already paid");
+    const parts = [this.spendLease(lease, Pay)];
+    if (d.terms.indexed) parts.push(referenceInput({ utxo: (await this.indexNow()).utxo, label: "settings" }) as never);
+    let declared = d.defaultDeclaredAt;
+    if (declared !== null) {
+      // The script judges "everything due" at the upper bound, so when this
+      // payment catches up, close the window before the next due date: a wide
+      // window would make a valid cure look like it is still behind.
+      const nextDue = next < d.terms.installments ? dueAt(d.terms, next + 1) : Infinity;
+      const w = nextDue - now > 60_000 && nextDue - now < 300_000 ? this.window(now, nextDue - now) : this.window(now);
+      parts.push(validity(w) as never);
+      if (next === d.terms.installments || dueAt(d.terms, next + 1) >= w.until) declared = null;
+    }
+    parts.push(this.tagged(lease, await this.amountDue(lease)) as never);
+    parts.push(this.continuing(lease, { ...d, paid: next, defaultDeclaredAt: declared }) as never);
+    return this.builder.build(parts, { payer: this.input.wallet });
+  }
+
+  /** Lessee exercises the purchase option (after the last installment). */
+  async purchase(lease: Lease): Promise<BuiltTx> {
+    const d = lease.datum;
+    const parts = [
+      this.spendLease(lease, Purchase),
+      this.burnState(d.leaseId),
+      this.tagged(lease, await this.amountDue(lease, "purchase")),
+      guard.pubKey({ keyHash: d.lessee.hash }),
+    ];
+    if (d.terms.indexed) parts.push(referenceInput({ utxo: (await this.indexNow()).utxo }) as never);
+    return this.builder.build(parts as never, { payer: this.input.wallet });
+  }
+
+  /** Lessee ends the lease without purchasing; the deposit comes back as change. */
+  async returnLease(lease: Lease): Promise<BuiltTx> {
+    const d = lease.datum;
+    return this.builder.build(
+      [this.spendLease(lease, Return), this.burnState(d.leaseId), guard.pubKey({ keyHash: d.lessee.hash })],
+      { payer: this.input.wallet },
+    );
+  }
+
+  /** The wallet UTxO holding the lessor token (the lessor's authority). */
+  private async lessorTokenUtxo(leaseId: string) {
+    const { utxos } = await this.builder.readPayer(this.input.wallet);
+    const unit = this.lessorUnit(leaseId);
+    const u = utxos.find((x) => (x.value as Record<string, bigint | undefined>)[unit] !== undefined);
+    if (!u) throw new Error("This wallet does not hold the lessor token of that lease");
+    return u;
+  }
+
+  /** Lessor-token holder declares a default (after the grace period). */
+  async declareDefault(lease: Lease, now: number): Promise<BuiltTx> {
+    const d = lease.datum;
+    const after = dueAt(d.terms, d.paid + 1) + d.terms.grace;
+    const { w, settings } = await this.defaultWindow(lease, now, after);
+    const parts = [
+      this.spendLease(lease, DeclareDefault),
+      spend.pubKey({ utxo: await this.lessorTokenUtxo(d.leaseId), label: "lessor token" }),
+      validity(w),
+      this.continuing(lease, { ...d, defaultDeclaredAt: w.until }),
+    ];
+    if (settings) parts.push(referenceInput({ utxo: settings, label: "settings" }) as never);
+    return this.builder.build(parts as never, { payer: this.input.wallet });
+  }
+
+  /** Lessor-token holder terminates a defaulted lease after the delay; keeps the deposit. */
+  async terminate(lease: Lease, now: number): Promise<BuiltTx> {
+    const d = lease.datum;
+    if (d.defaultDeclaredAt === null) throw new Error("No default has been declared on this lease");
+    const after = d.defaultDeclaredAt + d.terms.terminationDelay;
+    const { w, settings } = await this.defaultWindow(lease, now, after);
+    const parts = [
+      this.spendLease(lease, Terminate),
+      spend.pubKey({ utxo: await this.lessorTokenUtxo(d.leaseId), label: "lessor token" }),
+      this.burnState(d.leaseId),
+      validity(w),
+    ];
+    if (settings) parts.push(referenceInput({ utxo: settings, label: "settings" }) as never);
+    return this.builder.build(parts as never, { payer: this.input.wallet });
+  }
+
+  /** Lessor-token holder redirects future payments. */
+  async setPayout(lease: Lease, payout: string): Promise<BuiltTx> {
+    const d = lease.datum;
+    return this.builder.build(
+      [
+        this.spendLease(lease, SetPayout(payout)),
+        spend.pubKey({ utxo: await this.lessorTokenUtxo(d.leaseId), label: "lessor token" }),
+        this.continuing(lease, { ...d, payout }),
+      ],
+      { payer: this.input.wallet },
+    );
+  }
+}

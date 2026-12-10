@@ -30,8 +30,13 @@ pub type CanonConfig {
   /// `index_now / origin_index`.
   index: Int,
   /// When the index value was observed (POSIX ms). Leases use it to refuse a
-  /// default while the index is stale (ERC-8348 liveness rule).
+  /// default while the index is stale (ERC-8348 liveness rule A).
   index_observed_at: Int,
+  /// When the previous index value was observed. With the current one it shows
+  /// whether the index has been fresh for the whole recovery grace before a
+  /// default (ERC-8348 liveness rule B). The admin attests both times, as it
+  /// attests the index itself.
+  index_previous_observed_at: Int,
 }
 
 /// What the lessee agreed to. Times are POSIX milliseconds.

@@ -84,9 +84,24 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
     }
     let index_now = fn() {
       if terms.indexed {
-        settings().index
+        // A zero or negative index would make installments free: while the
+        // published index is unusable the payment path is closed (and so,
+        // through `index_allows_default`, is every default action).
+        let index = settings().index
+        expect index > 0
+        index
       } else {
         lease.origin_index
+      }
+    }
+    let index_allows_default = fn() {
+      or {
+        !terms.indexed,
+        logic.index_allows_default(
+          settings(),
+          terms.index_tolerance,
+          self.validity_range,
+        ),
       }
     }
     let lessee_signed = fn() {
@@ -169,12 +184,10 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           lease.paid < terms.installments,
           // Strictly after the grace period of the first unpaid installment.
           now > logic.due(terms, lease.paid + 1) + terms.grace,
-          // ERC-8348 liveness: no default while the index needed to pay is
-          // stale (the lessee may have been unable to compute the amount).
-          or {
-            !terms.indexed,
-            now - settings().index_observed_at <= terms.index_tolerance,
-          },
+          // ERC-8348 liveness: no default while the lessee may have been
+          // unable to pay (stale or unusable index, or within the recovery
+          // grace after an outage).
+          index_allows_default(),
           lessor_signed(),
           continues_as(
             LeaseDatum { ..lease, default_declared_at: Some(declared_at) },
@@ -187,6 +200,7 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           None -> False
           Some(declared_at) -> and {
               logic.now(self.validity_range) > declared_at + terms.termination_delay,
+              index_allows_default(),
               lessor_signed(),
               logic.burns_state(self.mint, policy_id, id),
             }

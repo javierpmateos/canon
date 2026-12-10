@@ -3,18 +3,16 @@ import type { UTxO } from "@meshsdk/common";
 import { decodeTx } from "./chain/anatomy";
 import { ada, short, timeAgo, toLovelace } from "./chain/format";
 import { browserWalletSession, demoSession, devnetSession, type InstalledWallet, type Mode, type Session } from "./chain/session";
-import { giftContract, loadGifts, protocol, saveGifts, type GiftRecord, type GiftStatus, type ProtocolView } from "./contract/gift";
+import type { Lease } from "@offchain/canon";
+import { canonApi, canonView, type CanonView } from "./contract/canon";
 import { DESIGN_MODE, THEMES, initialTheme, type ThemeId } from "./themes";
 import { TxPanel, type Flow } from "./ui/Anatomy";
 import { BrandMark, Glyph } from "./ui/Glyph";
 import { Connect, SlotClock, ThemeSwitcher } from "./ui/Chrome";
-import { VestingPanel } from "./ui/VestingPanel";
-import { ProtocolCard } from "./ui/ProtocolCard";
+import { CanonPanel } from "./ui/CanonPanel";
 
 // Nombre y bajada del producto: lo primero que cambiás el día del hackathon.
-const APP = { name: "Obsequio", tagline: "Regalos y vesting on-chain" };
-
-type Tab = "gift" | "vesting";
+const APP = { name: "Canon", tagline: "Leasing financiero on-chain" };
 
 type LogEntry = { t: number; text: string; hash?: string };
 
@@ -35,26 +33,16 @@ export default function App() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [tip, setTip] = useState<{ height: number; slot: number } | null>(null);
   const [utxos, setUtxos] = useState<UTxO[]>([]);
-  const [gifts, setGifts] = useState<GiftRecord[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, { status: GiftStatus; utxo?: UTxO }>>({});
+  const [view, setView] = useState<CanonView>({ kind: "none" });
+  const [leases, setLeases] = useState<Lease[]>([]);
+  const [chainSync, setChainSync] = useState({ chain: Date.now(), wall: Date.now() });
   const [flow, setFlow] = useState<Flow | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [, tick] = useState(0);
-  const [tab, setTab] = useState<Tab>("gift");
-  const [refreshKey, setRefreshKey] = useState(0);
   const flowId = useRef(0);
   const afterSubmit = useRef<((hash: string) => void) | null>(null);
 
   const copy = THEMES[theme];
-  const [proto, setProto] = useState<ProtocolView>({ kind: "none" });
-  // El gift card depende del Settings lanzado: recreamos el contrato solo si cambia el deployment.
-  const depKey = proto.kind === "none" ? "" : JSON.stringify(proto.deployment);
-  const contract = useMemo(
-    () => (session && proto.kind === "live" ? giftContract(session, proto.deployment) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session, depKey, proto.kind],
-  );
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
@@ -73,7 +61,6 @@ export default function App() {
     try {
       const s = mode === "demo" ? await demoSession() : mode === "devnet" ? await devnetSession() : await browserWalletSession(w!);
       setSession(s);
-      setGifts(loadGifts(s));
       addLog(`Conectado a ${s.networkLabel} con ${s.walletLabel}.`);
     } catch (e) {
       setConnectError(humanize(e));
@@ -86,17 +73,14 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!session) return;
     setTip(await session.tip());
-    setUtxos(await session.wallet.getUtxos().catch(() => []));
-    const view = await protocol(session).view();
-    setProto(view);
-    const current = loadGifts(session);
-    setGifts(current);
-    if (view.kind === "live") {
-      const c = giftContract(session, view.deployment);
-      const entries = await Promise.all(current.map(async (g) => [g.txHash, await c.status(g)] as const));
-      setStatuses(Object.fromEntries(entries));
+    {
+      const chain = await session.chainNowMs().catch(() => Date.now());
+      setChainSync({ chain, wall: Date.now() });
     }
-    setRefreshKey((k) => k + 1);
+    setUtxos(await session.wallet.getUtxos().catch(() => []));
+    const v = await canonView(session);
+    setView(v);
+    setLeases(v.kind === "live" ? await canonApi(session, v.deployment).leases().catch(() => []) : []);
   }, [session]);
 
   useEffect(() => {
@@ -113,27 +97,6 @@ export default function App() {
       clearInterval(iv3);
     };
   }, [session, refresh]);
-
-  const pending = proto.kind === "live" ? proto.state.pending : null;
-  useEffect(() => {
-    if (!pending) return;
-    const iv = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(iv);
-  }, [pending]);
-
-  // Link compartido: ?regalo=<txHash>
-  useEffect(() => {
-    if (!session) return;
-    const shared = new URLSearchParams(location.search).get("regalo");
-    if (shared && /^[0-9a-f]{64}$/i.test(shared)) {
-      const list = loadGifts(session);
-      if (!list.some((g) => g.txHash === shared)) {
-        saveGifts(session, [{ txHash: shared, name: "Recibida por link", lovelace: "0", createdAt: Date.now(), external: true }, ...list]);
-        addLog("Agregaste una tarjeta recibida por link.", shared);
-        void refresh();
-      }
-    }
-  }, [session, refresh, addLog]);
 
   // ------------------------------------------------------------ transacciones
   /**
@@ -189,48 +152,6 @@ export default function App() {
     }
   };
 
-  // ------------------------------------------------------------ acciones del contrato
-  const [giftName, setGiftName] = useState("");
-  const [giftAda, setGiftAda] = useState("25");
-  const [redeemHash, setRedeemHash] = useState("");
-
-  const create = () => {
-    if (!session || !contract) return;
-    const name = giftName.trim() || `regalo-${Math.floor(Math.random() * 900 + 100)}`;
-    const lovelace = toLovelace(giftAda || "0");
-    void runTx(`Crear «${name}»`, () => contract.buildCreate(name, lovelace), (hash) => {
-      saveGifts(session, [{ txHash: hash, name, lovelace: lovelace.toString(), createdAt: Date.now() }, ...loadGifts(session)]);
-      setGiftName("");
-    });
-  };
-
-  const redeem = async (g: GiftRecord) => {
-    if (!session || !contract) return;
-    const st = statuses[g.txHash] ?? (await contract.status(g));
-    if (!st.utxo || st.status !== "activa") {
-      setFlow({ id: ++flowId.current, title: `Canjear «${g.name}»`, phase: "error", error: "Esa tarjeta no está activa (ya se canjeó o la tx todavía no se confirmó)." });
-      return;
-    }
-    void runTx(`Canjear «${g.name}»`, () => contract.buildRedeem(st.utxo!), (hash) => {
-      saveGifts(session, loadGifts(session).map((x) => (x.txHash === g.txHash ? { ...x, redeemedTx: hash } : x)));
-    });
-  };
-
-  // ---------------------------------------------------------- protocolo (Settings de ContractsLibrary)
-  const launchProtocol = () => session && void runTx("Lanzar protocolo (Settings)", () => protocol(session).buildLaunch());
-  const proposePause = (paused: boolean) =>
-    session && void runTx(paused ? "Proponer pausa de canjes" : "Proponer reanudar canjes", () => protocol(session).buildPropose(paused));
-  const applyProposal = () => session && void runTx("Aplicar cambio del protocolo", () => protocol(session).buildApply());
-
-  const addByHash = () => {
-    if (!session) return;
-    const h = redeemHash.trim().toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(h)) return;
-    saveGifts(session, [{ txHash: h, name: "Recibida", lovelace: "0", createdAt: Date.now(), external: true }, ...loadGifts(session)]);
-    setRedeemHash("");
-    void refresh();
-  };
-
   // Faucet: el ADA llega en una tx del faucet, así que esperamos a verlo
   // (limpiando el caché de la wallet en cada intento) antes de dar el OK.
   const [toppingUp, setToppingUp] = useState(false);
@@ -252,16 +173,6 @@ export default function App() {
       addLog(`El faucet falló: ${humanize(e)}`);
     } finally {
       setToppingUp(false);
-    }
-  };
-
-  const share = async (g: GiftRecord) => {
-    const url = `${location.origin}${location.pathname}?regalo=${g.txHash}&tema=${theme}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      addLog(`Link de «${g.name}» copiado.`);
-    } catch {
-      addLog(`Link: ${url}`);
     }
   };
 
@@ -348,71 +259,16 @@ export default function App() {
 
           <section className="panel p-contract">
             <h2>{copy.sections.contract}</h2>
-            <div className="tabs" role="tablist">
-              <button role="tab" aria-selected={tab === "gift"} className={tab === "gift" ? "on" : ""} onClick={() => setTab("gift")}>
-                Tarjetas regalo
-              </button>
-              <button role="tab" aria-selected={tab === "vesting"} className={tab === "vesting" ? "on" : ""} onClick={() => setTab("vesting")}>
-                Vesting <em>ContractsLibrary</em>
-              </button>
-            </div>
-            {tab === "vesting" ? (
-              <VestingPanel session={session} theme={theme} busy={txBusy} runTx={runTx} refreshKey={refreshKey} />
-            ) : (
-              <>
-            <ProtocolCard
-              view={proto}
+            <CanonPanel
+              session={session}
+              theme={theme}
+              view={view}
+              leases={leases}
+              utxos={utxos}
+              chainSync={chainSync}
               busy={txBusy}
-              onLaunch={launchProtocol}
-              onPropose={proposePause}
-              onApply={applyProposal}
+              runTx={runTx}
             />
-            <form className="create" onSubmit={(e) => { e.preventDefault(); create(); }}>
-              <label>
-                <span>Nombre de la tarjeta</span>
-                <input value={giftName} maxLength={28} onChange={(e) => setGiftName(e.target.value)} placeholder="cumple-de-sofi" />
-              </label>
-              <label>
-                <span>Regalo (₳)</span>
-                <input value={giftAda} inputMode="decimal" onChange={(e) => setGiftAda(e.target.value.replace(/[^0-9.,]/g, ""))} />
-              </label>
-              <button className="btn btn-primary" disabled={txBusy || !contract}>
-                Crear tarjeta
-              </button>
-            </form>
-
-            <ul className="gifts">
-              {gifts.length === 0 && <li className="muted small">Todavía no creaste ninguna. La tarjeta es un token único: quien lo tenga puede canjear el regalo.</li>}
-              {gifts.map((g) => {
-                const st = statuses[g.txHash]?.status ?? "pendiente";
-                const lov = statuses[g.txHash]?.utxo?.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? g.lovelace;
-                return (
-                  <li key={g.txHash} className={`gift gift-${st}`}>
-                    <Glyph hash={g.txHash} theme={theme} size={44} />
-                    <div className="g-body">
-                      <b>{g.name}</b>
-                      <span>{lov !== "0" ? `${ada(lov)} ₳ · ` : ""}<em className={`badge b-${st}`}>{st}</em></span>
-                      <small>{timeAgo(g.createdAt)}</small>
-                    </div>
-                    <div className="g-actions">
-                      {st === "activa" && (
-                        <>
-                          <button className="btn btn-sm" onClick={() => void redeem(g)}>Canjear</button>
-                          <button className="btn btn-ghost btn-sm" onClick={() => void share(g)}>Copiar link</button>
-                        </>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <form className="by-hash" onSubmit={(e) => { e.preventDefault(); addByHash(); }}>
-              <input value={redeemHash} onChange={(e) => setRedeemHash(e.target.value)} placeholder="¿Te regalaron una? Pegá el hash de la tx" />
-              <button className="btn btn-ghost btn-sm">Agregar</button>
-            </form>
-              </>
-            )}
           </section>
 
           <section className="panel p-tx">
@@ -435,7 +291,7 @@ export default function App() {
 
       <footer className="foot">
         {DESIGN_MODE ? <ThemeSwitcher theme={theme} onChange={setTheme} /> : <span />}
-        <span className="muted small">Aiken · MeshJS · cardano-init</span>
+        <span className="muted small">Aiken · MeshJS · cardano-init · ContractsLibrary Settings</span>
       </footer>
     </div>
   );

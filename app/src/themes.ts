@@ -45,7 +45,7 @@ export const THEMES: Record<ThemeId, ThemeCopy> = {
   ouroboros: {
     name: "Ouroboros",
     blurb: "Noche y órbitas. El reloj de slots gira; cada UTxO es una constelación.",
-    sections: { wallet: "Órbita propia", contract: "Contrato", tx: "Trayectoria", log: "Eventos" },
+    sections: { wallet: "Órbita propia", contract: "Leasings", tx: "Trayectoria", log: "Eventos" },
     anatomy: { inputs: "Entradas", middle: "Ejecución", outputs: "Salidas" },
     utxo: "nodo",
     steps: ["Trazada", "Firmada", "En vuelo", "En cadena"],

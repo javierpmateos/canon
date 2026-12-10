@@ -21,5 +21,6 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`canon.md`](canon.md): Canon, financial leases (the protocol of this project).
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+  generated project (kept as a template component).

@@ -175,9 +175,15 @@ pub fn settings_input(paused: Bool, index: Int) -> Input {
   settings_input_under(settings_policy, paused, index, 0)
 }
 
-/// Settings whose index was observed at `observed_at`.
+/// Settings whose index was observed at `observed_at`, after a regular update
+/// 5_000 ms earlier (well within the fixture's 10_000 ms tolerance).
 pub fn settings_observed(index: Int, observed_at: Int) -> Input {
   settings_input_under(settings_policy, False, index, observed_at)
+}
+
+/// Settings with an explicit previous observation time.
+pub fn settings_history(index: Int, previous: Int, observed_at: Int) -> Input {
+  settings_with(settings_policy, False, index, previous, observed_at)
 }
 
 pub fn settings_input_under(
@@ -186,11 +192,22 @@ pub fn settings_input_under(
   index: Int,
   observed_at: Int,
 ) -> Input {
+  settings_with(p, paused, index, observed_at - 5_000, observed_at)
+}
+
+pub fn settings_with(
+  p: ByteArray,
+  paused: Bool,
+  index: Int,
+  previous: Int,
+  observed_at: Int,
+) -> Input {
   let current: Data = CanonSettings {
     config: CanonConfig {
       originations_paused: paused,
       index,
       index_observed_at: observed_at,
+      index_previous_observed_at: previous,
     },
   }
   Input {

@@ -10,8 +10,9 @@ use canon/fixtures.{
   ada_payment, attacker_policy, between, burn_state, key_address, lease,
   lease_input, lease_output, lease_value, lessee_key, lessor_key,
   lessor_token_input, originate_tx, other_ref, own_ref, pay_tx, payment, policy,
-  script_address, seed, settings_input, settings_input_under, settings_name,
-  settings_observed, settings_policy, terms, thief_key, usd_terms, wallet_input,
+  script_address, seed, settings_history, settings_input, settings_input_under,
+  settings_name, settings_observed, settings_policy, terms, thief_key, usd_terms,
+  wallet_input,
 }
 use canon/logic
 use canon/types.{
@@ -706,4 +707,226 @@ test fixtures_sanity() {
     ),
     Inline(VerificationKey(thief_key)) != Inline(VerificationKey(lessor_key)),
   }
+}
+
+// Originate against a Settings index of 0: indexed amounts would divide by
+// zero later. Added after mutation testing showed that no test protected the
+// `settings.index > 0` check.
+test attack_originate_with_zero_index() fail {
+  let d = LeaseDatum { ..lease(terms(True), 0), origin_index: 0 }
+  let tx = originate_tx(d)
+  originate(Transaction { ..tx, reference_inputs: [settings_input(False, 0)] })
+}
+
+// Mint the lessor token under another lease's name (the state token is right):
+// the lessor position would point at a different lease.
+test attack_originate_lessor_token_foreign_name() fail {
+  let other = logic.lease_id(other_ref())
+  let tx = originate_tx(fixed())
+  originate(
+    Transaction {
+      ..tx,
+      mint: from_asset(policy, logic.lessor_name(other), 1)
+        |> add(policy, logic.state_name(id()), 1),
+    },
+  )
+}
+
+// Attach a reference script to the lease UTxO (bloats it and its min-ada,
+// and nothing should ride along with the lessee's deposit).
+test attack_originate_with_reference_script() fail {
+  let tx = originate_tx(fixed())
+  expect [lease_out, lessor_out] = tx.outputs
+  originate(
+    Transaction {
+      ..tx,
+      outputs: [
+        Output { ..lease_out, reference_script: Some(attacker_policy) },
+        lessor_out,
+      ],
+    },
+  )
+}
+
+// Write another lease's id in the datum: the lease could never be spent (its
+// state token would not match), locking the deposit for good.
+test attack_originate_mismatched_datum_id() fail {
+  let d = LeaseDatum { ..fixed(), lease_id: logic.lease_id(other_ref()) }
+  let tx = originate_tx(fixed())
+  expect [_, lessor_out] = tx.outputs
+  originate(Transaction { ..tx, outputs: [lease_output(d), lessor_out] })
+}
+
+// ------------------------------------------------------------------ term checks
+// Each one breaks a single term of an otherwise valid origination.
+
+test attack_originate_zero_installment() fail {
+  originate(
+    originate_tx(lease(LeaseTerms { ..terms(False), installment: 0 }, 0)),
+  )
+}
+
+test attack_originate_zero_installments() fail {
+  originate(
+    originate_tx(lease(LeaseTerms { ..terms(False), installments: 0 }, 0)),
+  )
+}
+
+test attack_originate_zero_period() fail {
+  originate(originate_tx(lease(LeaseTerms { ..terms(False), period: 0 }, 0)))
+}
+
+test attack_originate_negative_grace() fail {
+  originate(originate_tx(lease(LeaseTerms { ..terms(False), grace: -1 }, 0)))
+}
+
+test attack_originate_negative_purchase_price() fail {
+  originate(
+    originate_tx(lease(LeaseTerms { ..terms(False), purchase_price: -1 }, 0)),
+  )
+}
+
+// Close by Return and keep the state token alive somewhere.
+test attack_return_without_burning_state() fail {
+  let d = lease(terms(False), 3)
+  spend(d, Return, Transaction { ..closing(d, []), mint: from_lovelace(0) })
+}
+
+// Attach a reference script to the continuing lease output: it would make
+// every later spend of the lease carry its cost.
+test attack_pay_attaches_reference_script() fail {
+  let d = lease(terms(False), 0)
+  let tx = pay_tx(d, 100_000_000)
+  expect [payment_out, lease_out] = tx.outputs
+  spend(
+    d,
+    Pay,
+    Transaction {
+      ..tx,
+      outputs: [
+        payment_out,
+        Output { ..lease_out, reference_script: Some(attacker_policy) },
+      ],
+    },
+  )
+}
+
+// ------------------------------------------------------------------ liveness
+// ERC-8348 payment-path liveness (EIP PR #2140) applied to Canon. Fixture
+// tolerance 10_000 ms, so the recovery grace is 5_000 ms.
+
+// Rule A at the upper bound: open the window while the index is fresh (10_900)
+// and keep it open until it is stale (20_000).
+test attack_declare_with_a_window_opened_while_fresh() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    DeclareDefault,
+    Transaction {
+      ..declaring(d, 10_900, 20_000),
+      reference_inputs: [settings_observed(1_000, 1_000)],
+    },
+  )
+}
+
+// Rule B: the index came back at 20_000 after an outage (previous at 0); one
+// millisecond before the grace ends.
+test attack_declare_during_the_recovery_grace() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    DeclareDefault,
+    Transaction {
+      ..declaring(d, 24_999, 25_100),
+      reference_inputs: [settings_history(1_000, 0, 20_000)],
+    },
+  )
+}
+
+// Rule B: the previous update predates the grace window, but the gap to the
+// current one (10_001) exceeds the tolerance, so the index was stale between.
+test attack_declare_right_after_a_gap_above_tolerance() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    DeclareDefault,
+    Transaction {
+      ..declaring(d, 20_001, 20_100),
+      reference_inputs: [settings_history(1_000, 9_999, 20_000)],
+    },
+  )
+}
+
+// An unusable (zero) index closes the payment path, so no default either.
+test attack_declare_with_a_zero_index() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    DeclareDefault,
+    Transaction {
+      ..declaring(d, 1_501, 1_600),
+      reference_inputs: [settings_observed(0, 1_000)],
+    },
+  )
+}
+
+// A zero index would make an indexed installment free.
+test attack_pay_indexed_with_a_zero_index() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    Pay,
+    Transaction { ..pay_tx(d, 0), reference_inputs: [settings_observed(0, 0)] },
+  )
+}
+
+fn terminating_indexed(d: LeaseDatum, settings) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [lease_input(d), lessor_token_input()],
+    reference_inputs: [settings],
+    mint: burn_state(),
+  }
+    |> between(30_000, 30_100)
+}
+
+fn declared_indexed() -> LeaseDatum {
+  LeaseDatum { ..lease(terms(True), 0), default_declared_at: Some(1_600) }
+}
+
+// Termination for default is a default action too (rule A).
+test attack_terminate_while_index_stale() fail {
+  let d = declared_indexed()
+  spend(d, Terminate, terminating_indexed(d, settings_observed(1_000, 1_000)))
+}
+
+// ... and rule B: the index came back at 28_000 after an outage.
+test attack_terminate_during_the_recovery_grace() fail {
+  let d = declared_indexed()
+  spend(
+    d,
+    Terminate,
+    terminating_indexed(d, settings_history(1_000, 0, 28_000)),
+  )
+}
+
+// A tolerance of 1 ms would leave no room for a recovery grace.
+test attack_originate_indexed_tolerance_one() fail {
+  let t = LeaseTerms { ..terms(True), index_tolerance: 1 }
+  originate(originate_tx(lease(t, 0)))
+}
+
+// Rule B: regular updates, but the known history (from 15_002) is shorter
+// than the grace window (from 15_001). Nothing proves the index was fresh at
+// 15_001, so the rule fails closed.
+test attack_declare_with_history_shorter_than_the_grace() fail {
+  let d = lease(terms(True), 0)
+  spend(
+    d,
+    DeclareDefault,
+    Transaction {
+      ..declaring(d, 20_001, 20_100),
+      reference_inputs: [settings_history(1_000, 15_002, 20_000)],
+    },
+  )
 }

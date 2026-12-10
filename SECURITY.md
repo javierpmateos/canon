@@ -1,23 +1,136 @@
 # Security
 
-This project includes a small, reusable security suite for Cardano validators. The method is my own audit framework, written for EVM bug bounties and adapted here to the eUTxO model:
+How Canon was tested, what that found, and what it does not show. The method
+is my own audit framework, written for EVM bug bounties and adapted to eUTxO.
+The suite itself (`security/mutate.py`, the fuzzer, this checklist) predates
+the hackathon. It is declared in the README.
 
-| Framework phase | What it is here | Where |
+| Phase | Here | Where |
 |---|---|---|
-| Phase 3: targeted scenarios | Each test states an attacker hypothesis and its impact. `attack_*` tests must be rejected; `finding_*` tests document behaviour that is accepted. | `on-chain/validators/giftcard_security.test.ak` |
-| Phase 4: invariant fuzzing | Random sequences of actions run against the **compiled** validator, with invariants checked after every step. | `app/security/vesting-fuzz.ts` (part B) |
-| Differential testing | The off-chain library's own checks are compared with what the on-chain validator accepts, at random and at boundary times. A disagreement means one of the two has a bug. | `app/security/vesting-fuzz.ts` (part A) |
-| Phase 5: verification | Mutation testing: weaken each check in turn and expect at least one test to fail. | `security/mutate.py` |
-
-Run it:
+| Targeted scenarios | Every `attack_*` test starts from a transaction the validator accepts and changes **one** thing. It must be rejected. | `on-chain/validators/canon_security.test.ak` |
+| Boundaries | Accepted cases at the exact edge of each time and amount rule | `on-chain/validators/canon.test.ak` |
+| Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
+| Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just security             # attack tests + mutation testing + vesting fuzz
-just security-mutate      # about 5 min; writes security/mutation-report.md
-just security-fuzz 7 100  # seed 7, 100 differential runs
+just test-on-chain     # 142 Aiken tests
+just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
+just test              # everything, including the devnet
 ```
 
-## Results
+## Canon results
+
+Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, contracts-library-aiken 0.1.0, Mesh 2.0.1.
+
+| Check | Result |
+|---|---|
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks), all pass |
+| Mutation testing, `canon.ak` + `logic.ak` | 165 mutants: 118 killed, 44 do not compile, **3 survive, all equivalent** (below) |
+| Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
+| Browser end-to-end (demo mode) | Passes, no console errors |
+
+## What the process found in Canon
+
+Each of these was found by the tests or the review during the hackathon and
+is fixed. Every fix has a test that fails without it.
+
+**C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
+of the index was judged at the window's lower bound. A lessor could build a
+default transaction whose window opened while the index was fresh and land it
+after the index went stale. Now rule A uses the upper bound.
+Test: `attack_declare_with_a_window_opened_while_fresh`.
+
+**C2. A zero index made indexed installments free.** With `index = 0` in
+Settings (an operator mistake), `ceil(amount × 0 / origin)` is 0, so any
+output satisfied the payment. Now `Pay` fails while the index is not positive,
+and so do default actions.
+Tests: `attack_pay_indexed_with_a_zero_index`, `attack_declare_with_a_zero_index`.
+
+**C3. Recovery race.** With rule A alone, the transaction right after an index
+outage could declare a default, before a lessee who could not pay had time to
+pay. Settings now keep the previous observation time, and default actions wait
+a recovery grace (rule B). This is the issue raised in the ERC-8348 review and
+fixed there in PR #2140.
+Tests: `attack_declare_during_the_recovery_grace`,
+`attack_declare_right_after_a_gap_above_tolerance`,
+`attack_terminate_during_the_recovery_grace`, plus the accepted boundaries.
+
+**C4. Termination for default ignored the index.** It is a default action too.
+It now applies rules A and B.
+Tests: `attack_terminate_while_index_stale`, `terminate_indexed_lease_with_fresh_index`.
+
+**C5. Off-chain: a valid cure was built as "still in default".** The cure rule
+judges "everything due" at the upper bound. With a 5-minute window, a payment
+that caught up shortly before the next due date was built without clearing the
+default. The browser end-to-end run showed it. The builder now closes the
+window before the next due date when that makes the payment a cure.
+
+**C6. Off-chain: default actions offered up to one slot too early.** The
+script requires `now > due + grace`, where `now` is the window's lower bound,
+which starts on a whole-second slot. The app enabled the button at
+`due + grace + 1 ms`, so a click in that first second built a transaction the
+script rejected. The browser end-to-end run caught it. Times shown to the
+user are now rounded to the first slot the script accepts, and the builder
+checks the edge before building.
+
+**C7. Ambiguous lease id.** An early derivation hashed a CBOR encoding of the
+seed. It now hashes plain bytes (`tx_id ++ index as 2 bytes`), with one known
+vector checked in Aiken, TypeScript and Python.
+
+**C8. Gaps found by mutation testing.** Missing boundary tests for every
+origination term, the origination index, the cure rule, the token names, a
+reference script on the lease output, burning on `Return`, and the exact edges
+of the liveness rules (index 1, previous observation at the start of the
+grace, a gap equal to the tolerance, a history one millisecond too short).
+Each one now has a test, and the mutant it let through is now killed.
+
+**Surviving mutants (equivalent).**
+- `canon.ak` Originate, `state == state_name(id)` → `True`. The lease output is
+  found by the state token `0x01 ++ id`. If the minted state token had another
+  name, no output would hold that token and the transaction fails anyway.
+- `canon.ak` Burn, `quantity < 0` → `<= 0` and `< 1`. The ledger never puts a
+  zero quantity in a transaction's mint field, so these accept the same
+  transactions.
+
+## Accepted by design
+
+- **The Settings admin is trusted for the index and its observation times**, as
+  an oracle is. Lessees and lessors both depend on it.
+- **Burning a lessor token is always allowed.** It gives up the lessor
+  position (no one can then declare default or redirect payments). The lease
+  still runs and closes normally.
+- **Pausing originations never blocks payments.**
+- **Fail-closed history.** With only two observations kept, a newly launched
+  Settings blocks defaults on indexed leases for one grace period.
+
+## Limits
+
+- Not implemented: late fees, early payoff, partial payments, mutual termination.
+- Mutation operators are syntactic. A full score means each of *these*
+  weakenings is caught, not that the validator is correct.
+- No formal verification of Canon. The Settings validator from
+  contracts-library ships Lean proofs. Canon only reads it.
+
+## eUTxO review checklist (applied to Canon)
+
+- [x] **Double satisfaction.** One payment cannot count for two leases: each payment carries the spent lease's output reference. *(`attack_double_satisfaction_one_payment_two_leases`, `attack_pay_untagged`)*
+- [x] **Own-input binding.** The spend handler finds its own input and requires its state token. *(`attack_fake_lease_without_state_token`)*
+- [x] **Continuing output.** Address (stake part included), value and datum are checked, each one changed alone. *(`attack_pay_changes_*`, `attack_pay_takes_deposit`, `attack_pay_changes_lease_stake_key`)*
+- [x] **Minting.** Exact token set, names derived from the seed, quantities, seed spent. *(23 `attack_originate_*`)*
+- [x] **Burn semantics.** Closing a lease must burn its state token, or the token could leave the script. *(`attack_purchase_without_burning_state`, `attack_return_without_burning_state`, `attack_terminate_without_burning_state`)*
+- [x] **Authorization.** Lessee by credential (key or withdraw-0 script), lessor by token. Each role tried by the other party and by a third party. *(`*_by_third_party`, `attack_set_payout_with_forged_lessor_token`)*
+- [x] **Time.** Each rule uses the bound that cannot be abused: lower for "after", upper for "fresh until" and for recording the default. *(C1, `attack_declare_backdated`, `attack_cure_without_upper_bound`)*
+- [x] **Reference inputs.** Settings identified by policy **and** name from validator parameters, read from `reference_inputs` only. *(`attack_*_fake_settings`, `attack_pay_indexed_settings_as_spent_input`)*
+- [x] **Governance delays.** Index changes go through propose/apply. Pausing only blocks new leases.
+- [x] **Unhandled purposes.** `else` fails. *(`attack_other_purpose`)*
+- [x] **Reference scripts on script outputs.** Rejected on the lease output. *(`attack_originate_with_reference_script`, `attack_pay_attaches_reference_script`)*
+- [x] **Mutation score 100%**, or every surviving mutant explained (below).
+
+## Template validators (pre-existing work)
+
+Before the hackathon I ran the same suite on the cardano-init template's gift
+card and on contracts-library vesting (commit `f8de938`). These findings are
+about those components, not Canon.
 
 Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, contracts-library-aiken 0.1.0, `@contracts-library/meshjs` 0.2.0, Mesh 2.0.1. December 2026.
 
@@ -30,30 +143,28 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, contracts-libr
 | Differential, claims (A1) | 40/40 accepted on-chain. Against 0.1.0 the same test scored **0/40** (F3). |
 | Differential, cancel boundary (A2) | **One disagreement** (F4) |
 
-## Findings
-
-**F1. Gift card: burning does not require redeeming (design; permanent loss).**
+**T-F1. Gift card: burning does not require redeeming (design; permanent loss).**
 The `gift_card` policy accepts `Burn` in a transaction that does not spend the gift UTxO. Burning does not read the Settings, so it is accepted even while the protocol is paused. The policy is one-shot, so the token can never be minted again, and `redeem` requires burning it. If the token is burned some other way (a wallet's "burn" button, a script), the gift stays locked forever.
 Tests: `finding_burn_without_redeem_is_accepted`, `finding_burn_accepted_while_protocol_paused`.
 *Fix idea:* have the Burn branch also require an input from the redeem address.
 
-**F2. Gift card: one burn unlocks every UTxO at the redeem address (design + off-chain; permanent loss).**
+**T-F2. Gift card: one burn unlocks every UTxO at the redeem address (design + off-chain; permanent loss).**
 `redeem` ignores its datum and its own input. A single burn satisfies it for every UTxO at that address, such as a top-up or a second payment by mistake. A redeem transaction that spends only one of them is also accepted, and after the burn the others can never be spent. The template's `redeemGiftCard` spends exactly one UTxO.
 Test: `finding_one_burn_unlocks_every_utxo_at_the_address`.
 
-**F3. ContractsLibrary 0.1.0: `buildClaimTx` built partial claims the validator rejected (off-chain; liveness). Fixed in 0.2.0.**
+**T-F3. ContractsLibrary 0.1.0: `buildClaimTx` built partial claims the validator rejected (off-chain; liveness). Fixed in 0.2.0.**
 The builder rounded the validity bound *down* to the start of the slot, but it computed the remainder using the exact time in milliseconds. The validator uses the slot start, so it required a slightly larger remainder than the builder left. The differential test found this without prior knowledge: 0/40 claims were accepted, short by between a few thousand lovelace and about 3 ADA. In 0.2.0, `claimParts` rounds `validFrom` *up* to a slot start. Part A1 is now the regression test for that fix: 40/40 accepted.
 
-**F4. ContractsLibrary 0.2.0: `cancelParts` accepts `validFrom == recoveryTime`, which the validator rejects (off-chain; off-by-one).**
+**T-F4. ContractsLibrary 0.2.0: `cancelParts` accepts `validFrom == recoveryTime`, which the validator rejects (off-chain; off-by-one).**
 The off-chain guard is `if (validFrom < recoveryTime) throw`, while the validator requires `validFrom > recoveryTime`. The library's README also says "must be > recoveryTime".
 - **When it happens:** when `recoveryTime` falls exactly on a slot start. On preprod and mainnet slots are 1 s, so this is any `recoveryTime` that is a whole second. In that case the transaction is valid from exactly `recoveryTime`, and the script rejects it.
 - **What it looks like:** the library builds a cancel the chain will not accept, and the user sees a script failure instead of the library's clear error message.
 - **Workaround:** pass `validFrom >= recoveryTime + 1` (this app's `buildCancel` does).
-- **Fix:** change the guard to `<=`.
+- **T-Fix:** change the guard to `<=`.
 
 Part A2 checks this boundary for four slot offsets. This is the only disagreement, and the suite reports it as known.
 
-**F5. Settings: a pending pause does not block redemptions (by design; an operational note).**
+**T-F5. Settings: a pending pause does not block redemptions (by design; an operational note).**
 `redeem` reads only `current`, not `next`. A pause takes effect only after `apply`, which is at least `PROPOSE_TTL_MS` (3 minutes in the template) after the proposal. Teams must plan their incident response around that delay.
 Test: `finding_pending_pause_does_not_block_redeem`.
 
@@ -63,22 +174,7 @@ Several attacks on the Settings read were **rejected as they should be** (all te
 - a malformed Settings datum
 - the right policy with the wrong token name
 
-## eUTxO review checklist
-
-- [ ] **Double satisfaction.** Can one output or one burn satisfy two script inputs? *(F2; vesting: tested, rejected)*
-- [ ] **Own-input binding.** Does the spend handler look at *its own* input, or only at facts about the whole transaction? *(F2)*
-- [ ] **Continuing output.** Are its address, value **and** datum all checked? Change each one alone. *(vesting: 4 attacks, all rejected)*
-- [ ] **Minting.** Check the exact set of tokens under the policy, the sign, the quantity, and the one-shot UTxO. *(gift: 8 attacks, rejected)*
-- [ ] **Burn semantics.** Is burning tied to the action it is meant to authorise? *(F1)*
-- [ ] **Authorization.** Required signer or withdraw-0 for **this** role. Try the other party and a third party. *(vesting: 3 attacks, rejected)*
-- [ ] **Time.** The validator sees only the validity *interval*, in slots. Off-chain guards must use the same rounding and the same strictness (`>` vs `>=`) as on-chain. Test boundaries and millisecond noise. *(F3, F4)*
-- [ ] **Reference inputs (oracles, settings).** Identify them by policy **and** token name taken from validator parameters, never from datum or redeemer. Read `reference_inputs`, not `inputs`. Reject malformed datums. *(5 attacks, rejected)*
-- [ ] **Governance delays.** What can happen between proposing a change and applying it? *(F5)*
-- [ ] **Unhandled purposes.** `else` must fail. *(tested)*
-- [ ] **Min-ADA and unprotected value.** Who can take extra ADA in a script output? *(ContractsLibrary documents that the beneficiary can sweep it)*
-- [ ] **Mutation score 100%**, or every surviving mutant explained.
-
-## Limits (what this suite does NOT show)
+### Limits of the template run
 
 - **The fuzz uses a simulated chain.** It runs on the in-memory SimChain, which evaluates the real validator but does **not** check signatures or fees. "Thief rejected" means the script rejected a transaction that names the thief as required signer. A real node would also require the thief's signature.
 - **Vesting coverage is narrow.** It is fuzzed with ADA-only bundles and key credentials. Native-token bundles and script beneficiaries (withdraw-0) are not covered.

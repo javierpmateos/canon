@@ -1,0 +1,115 @@
+import { serializeData } from "@meshsdk/core";
+import { describe, expect, it } from "vitest";
+
+import {
+  decodeLeaseDatum,
+  dueAt,
+  indexedAmount,
+  type LeaseDatum,
+  leaseDatumData,
+  leaseIdOf,
+  leaseStatus,
+  type LeaseTerms,
+  lessorName,
+  stateName,
+  indexGate,
+} from "./canon.js";
+import { canonSettingsData, decodeCanonSettings } from "./canon-settings.js";
+
+// Off-chain mirrors of on-chain rules. Each value here is cross-checked with
+// the same case in on-chain/validators/canon.test.ak.
+
+const terms = (indexed: boolean): LeaseTerms => ({
+  currency: { policyId: "", assetName: "" },
+  installment: 100_000_000n,
+  installments: 3,
+  firstDue: 1_000,
+  period: 1_000,
+  grace: 500,
+  purchasePrice: 50_000_000n,
+  indexed,
+  indexTolerance: 10_000,
+  terminationDelay: 2_000,
+});
+
+const datum = (paid: number, declared: number | null = null): LeaseDatum => ({
+  leaseId: leaseIdOf({ txHash: "aa" + "00".repeat(31), outputIndex: 0 }),
+  lessee: { kind: "key", hash: "1e55ee" + "00".repeat(25) },
+  payout: "addr_test1vq092qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqm97pm2",
+  terms: terms(false),
+  legal: { agreementHash: "a9".repeat(32), jurisdiction: "AR", assetReference: "tractor-serial-0001" },
+  originIndex: 1_000n,
+  paid,
+  defaultDeclaredAt: declared,
+});
+
+describe("lease id", () => {
+  it("matches the on-chain derivation (lease_id_known_vector)", () => {
+    expect(leaseIdOf({ txHash: "aa" + "00".repeat(31), outputIndex: 1 })).toBe(
+      "24d5dc50f1be2d6492ef017bdb8a77ff8451b521c3d49f11e9359f85",
+    );
+  });
+  it("prefixes the two token names", () => {
+    const id = "11".repeat(28);
+    expect(lessorName(id)).toBe("00" + id);
+    expect(stateName(id)).toBe("01" + id);
+  });
+});
+
+describe("indexation", () => {
+  it("rounds up for the lessor, as on chain", () => {
+    expect(indexedAmount(100_000_001n, terms(true), 1_000n, 1_003n)).toBe(100_300_002n);
+    expect(indexedAmount(100_000_000n, terms(true), 1_000n, 1_003n)).toBe(100_300_000n);
+    expect(indexedAmount(100_000_001n, terms(false), 1_000n, 1_003n)).toBe(100_000_001n);
+  });
+});
+
+describe("datum encoding", () => {
+  it("round-trips through CBOR", () => {
+    const staked = { ...datum(1), payout: "addr_test1qq092qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr5rmcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4kz6sk" };
+    for (const d of [datum(0), datum(2, 1_600), staked]) {
+      const cbor = serializeData(leaseDatumData(d));
+      expect(decodeLeaseDatum(cbor, 0)).toEqual(d);
+    }
+  });
+  it("encodes Canon settings in the Settings shape Constr(0, [_])", () => {
+    const config = { originationsPaused: true, index: 1_234n, indexObservedAt: 99, indexPreviousObservedAt: 42 };
+    const cbor = serializeData({ alternative: 0, fields: [canonSettingsData(config), { alternative: 1, fields: [] }, { alternative: 1, fields: [] }] });
+    expect(decodeCanonSettings(cbor).state).toEqual({ config, pending: null });
+  });
+});
+
+describe("status", () => {
+  it("follows the schedule, payments and time", () => {
+    expect(dueAt(terms(false), 3)).toBe(3_000);
+    expect(leaseStatus(datum(0), 1_000).status).toBe("active"); // due today is not arrears
+    // Default needs now > due (1_000) + grace (500), at a slot start (whole second).
+    expect(leaseStatus(datum(0), 1_001)).toMatchObject({ status: "arrears", overdue: 1, defaultableFrom: 2_000 });
+    expect(leaseStatus(datum(0), 2_500).overdue).toBe(2);
+    // Termination needs now > declared (1_600) + delay (2_000): first slot 4_000.
+    expect(leaseStatus(datum(1, 1_600), 3_000)).toMatchObject({ status: "defaulted", terminableFrom: 4_000 });
+    expect(leaseStatus(datum(3), 9_000).status).toBe("completed");
+  });
+});
+
+describe("index liveness gate (mirrors the Aiken boundary tests)", () => {
+  const cfg = (previous: number, observed: number) => ({
+    originationsPaused: false,
+    index: 1_000n,
+    indexObservedAt: observed,
+    indexPreviousObservedAt: previous,
+  });
+  it("after an outage, opens one recovery grace after the new observation", () => {
+    // tolerance 10_000 → grace 5_000; gap 20_000 > tolerance.
+    expect(indexGate(cfg(0, 20_000), 10_000)).toEqual({ from: 25_000, until: 30_000 });
+  });
+  it("after a regular update, the previous observation already covers the grace", () => {
+    expect(indexGate(cfg(12_000, 20_000), 10_000)).toEqual({ from: 17_000, until: 30_000 });
+  });
+  it("a gap one above the tolerance counts as an outage", () => {
+    expect(indexGate(cfg(9_999, 20_000), 10_000)?.from).toBe(25_000);
+  });
+  it("a zero index closes default actions", () => {
+    expect(indexGate({ ...cfg(0, 1), index: 0n }, 10_000)).toBeNull();
+  });
+});

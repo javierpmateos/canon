@@ -4,7 +4,7 @@ use aiken/collection/list
 use aiken/crypto.{blake2b_224}
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
-use canon/types.{CanonSettings, LeaseDatum, LeaseTerms}
+use canon/types.{CanonConfig, CanonSettings, LeaseDatum, LeaseTerms}
 use cardano/address.{Address}
 use cardano/assets.{AssetName, Assets, PolicyId, quantity_of}
 use cardano/transaction.{
@@ -94,9 +94,45 @@ pub fn sane_terms(terms: LeaseTerms) -> Bool {
     terms.grace >= 0,
     terms.purchase_price >= 0,
     terms.termination_delay > 0,
+    // The recovery grace is half the tolerance: at least 2 keeps it within
+    // 0 < grace < tolerance.
     or {
       !terms.indexed,
-      terms.index_tolerance > 0,
+      terms.index_tolerance >= 2,
+    },
+  }
+}
+
+/// ERC-8348 payment-path liveness (EIP PR #2140), for default actions on an
+/// indexed lease, with `range` the transaction's validity range:
+///
+/// A. The index is not stale at any moment the transaction may run: judged at
+///    the upper bound, so a window opened while the index was fresh cannot be
+///    used once it is stale.
+/// B. The index has been continuously fresh for a recovery grace G before the
+///    lower bound, so a lessee who could not pay during an outage gets time to
+///    pay once the index is back. G = tolerance / 2 (0 < G < tolerance).
+///
+/// Settings keep the last two observations. The window [lower - G, lower] is
+/// covered if the current observation predates it, or if the previous one does
+/// and the gap between them did not exceed the tolerance. Anything older is
+/// unknown, so the rule fails closed.
+pub fn index_allows_default(
+  config: CanonConfig,
+  tolerance: Int,
+  range: ValidityRange,
+) -> Bool {
+  let grace = tolerance / 2
+  let start = now(range) - grace
+  and {
+    config.index > 0,
+    deadline(range) - config.index_observed_at <= tolerance,
+    or {
+      config.index_observed_at <= start,
+      and {
+        config.index_previous_observed_at <= start,
+        config.index_observed_at - config.index_previous_observed_at <= tolerance,
+      },
     },
   }
 }

@@ -972,3 +972,34 @@ input:focus {
   margin: 0;
   flex: 1 1 16rem;
 }
+
+/* Canon */
+.canon .protocol .inline { display: inline-flex; gap: 0.4rem; align-items: center; }
+.canon .protocol input,
+.canon .narrow { width: 9rem; }
+.new-lease { margin: 0.4rem 0 1rem; }
+.new-lease summary { cursor: pointer; font-weight: 600; margin-bottom: 0.6rem; }
+.lease-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.5rem 0.7rem; align-items: end; }
+.lease-form label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; }
+.lease-form label.wide { grid-column: 1 / -1; }
+.lease-form label.check { flex-direction: row; align-items: center; gap: 0.4rem; }
+.lease-form .btn { grid-column: 1 / -1; justify-self: start; }
+.leases { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.7rem; }
+.lease { display: grid; grid-template-columns: auto 1fr; gap: 0.4rem 0.8rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line, currentColor); border-radius: var(--radius, 10px); }
+.lease-arrears { border-color: var(--warn, #c98a00); }
+.lease-defaulted { border-color: var(--bad, #c0392b); }
+.lease-completed { opacity: 0.85; }
+.l-body { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.l-body b { overflow-wrap: anywhere; }
+.l-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.l-actions .payout { display: flex; gap: 0.3rem; flex: 1 1 18rem; }
+.l-actions .payout input { flex: 1; min-width: 0; }
+.dots { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+.dots i { width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 1px solid currentColor; opacity: 0.5; }
+.dots i.paid { background: currentColor; opacity: 0.9; }
+.dots i.late { background: var(--bad, #c0392b); border-color: var(--bad, #c0392b); opacity: 1; }
+.dots small { margin-left: 0.3rem; }
+.b-active { background: color-mix(in srgb, #2e9d5a 20%, transparent); }
+.b-arrears { background: color-mix(in srgb, #c98a00 25%, transparent); }
+.b-defaulted { background: color-mix(in srgb, #c0392b 25%, transparent); }
+.b-completed { background: color-mix(in srgb, #3a6fd8 20%, transparent); }

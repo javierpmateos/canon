@@ -33,6 +33,23 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Canon on preprod ---
+# Deploy Canon to CARDANO_NETWORK (writes deployments/<network>.json)
+deploy index="100000":
+    just -f off-chain/Justfile canon-deploy {{index}}
+
+# Originate a small demo lease on that network.
+demo-lease:
+    just -f off-chain/Justfile canon-demo-lease
+
+# The deployer wallet on that network: address and balance.
+wallet:
+    just -f off-chain/Justfile canon-wallet
+
+# Settings and leases on that network.
+status:
+    just -f off-chain/Justfile canon-status
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
@@ -63,10 +80,11 @@ build-frontend: build-off-chain
     cd app && ([ -d node_modules ] || npm install) && npx tsc -p . && npx vite build
 
 # --- Security suite (see SECURITY.md) ---
-# Mutation testing: weaken each validator check and expect a test to fail.
+# Mutation testing: weaken each check of the Canon validator and its logic
+# library, and expect some test to fail (about 40 min; see SECURITY.md).
 security-mutate:
     @echo '{{BOLD + CYAN}}▶ security · mutation testing · Aiken{{NORMAL}}'
-    python3 security/mutate.py on-chain/validators/giftcard.ak
+    python3 security/mutate.py on-chain/validators/canon.ak on-chain/lib/canon/logic.ak
 
 # Differential + stateful fuzzing + attacks against the real vesting validator.
 security-fuzz seed="20261210" runs="40":

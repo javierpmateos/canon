@@ -201,6 +201,10 @@ def main() -> int:
     ap.add_argument("--aiken", default="aiken", help="command to run aiken (default: aiken)")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--report", type=Path, default=Path("security/mutation-report.md"))
+    ap.add_argument("--start", type=int, default=1, help="first mutant to run (1-based), to split long runs")
+    ap.add_argument("--limit", type=int, default=0, help="run at most this many mutants (0 = all)")
+    ap.add_argument("--skip-baseline", action="store_true", help="assume the unmodified suite passes (for split runs)")
+    ap.add_argument("--list", action="store_true", help="only list the mutants")
     ap.add_argument("--whole-file", action="store_true", help="mutate every line, not only validator blocks (files under lib/ always are)")
     args = ap.parse_args()
     global WHOLE_FILE
@@ -214,10 +218,22 @@ def main() -> int:
         print("No mutation points found inside validator blocks.")
         return 0
 
+    total = len(mutants)
+    if args.list:
+        for n, m in enumerate(mutants, 1):
+            print(f"{n:>3} {m.file.name}:{m.line_no} {m.operator}: {m.mutated.strip()}")
+        return 0
+    mutants = mutants[args.start - 1 :]
+    if args.limit:
+        mutants = mutants[: args.limit]
+    print(f"Running mutants {args.start}..{args.start + len(mutants) - 1} of {total}")
+
     project = (args.project or next(p for p in mutants[0].file.parents if (p / "aiken.toml").exists())).resolve()
 
-    print(f"Baseline: running the unmodified test suite in {project} …")
-    verdict, detail = run_check(aiken, project, args.timeout)
+    verdict, detail = "pass", ""
+    if not args.skip_baseline:
+        print(f"Baseline: running the unmodified test suite in {project} …")
+        verdict, detail = run_check(aiken, project, args.timeout)
     if verdict != "pass":
         print(f"Baseline must pass before mutating ({verdict}: {detail}).")
         return 2
@@ -243,7 +259,7 @@ def main() -> int:
             m.file.write_text(originals[m.file])
             label = {"pass": "SURVIVED", "tests-failed": "killed", "compile-error": "invalid", "timeout": "timeout"}[verdict]
             results.append((m, label, detail))
-            print(f"[{n:>3}/{len(mutants)}] {label:8} {m.file.name}:{m.line_no} {m.operator}")
+            print(f"[{args.start + n - 1:>3}/{total}] {label:8} {m.file.name}:{m.line_no} {m.operator}", flush=True)
     finally:
         for f, text in originals.items():
             f.write_text(text)

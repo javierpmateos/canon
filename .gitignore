@@ -26,3 +26,10 @@ Thumbs.db
 
 # Frontend secrets (DEMETER_API_KEY), read only by Vite's dev proxy.
 app/.env
+
+# Yaci DevKit run artifacts (just test / just dev)
+devnet/.yaci-devnet.log
+devnet/logs/
+devnet/yaci-cli.history
+# Local devnet deployments (preprod.json is committed)
+deployments/devnet.json

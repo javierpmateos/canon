@@ -58,3 +58,33 @@ redeem txhash: _install
 
 clean:
     @rm -rf node_modules dist
+
+# --- Canon (leasing protocol) ---
+# Launch Canon Settings once (initial index, default 100000) and write
+# ../deployments/<network>.json with the script address and policy ids.
+canon-deploy index="100000": _install
+    npx tsx src/canon-cli.ts deploy {{index}}
+
+# The wallet from .env.local: address and balance (fund it before deploying).
+canon-wallet: _install
+    npx tsx src/canon-cli.ts wallet
+
+# Settings values and every lease with its status.
+canon-status: _install
+    npx tsx src/canon-cli.ts status
+
+# Publish a new index value (propose, wait for the window, apply).
+canon-index value: _install
+    npx tsx src/canon-cli.ts index {{value}}
+
+# Originate a small demo lease (this wallet is lessee and lessor).
+canon-demo-lease: _install
+    npx tsx src/canon-cli.ts demo-lease
+
+# Pay the next installment of a lease.
+canon-pay lease: _install
+    npx tsx src/canon-cli.ts pay {{lease}}
+
+# Exercise the purchase option of a fully paid lease.
+canon-purchase lease: _install
+    npx tsx src/canon-cli.ts purchase {{lease}}

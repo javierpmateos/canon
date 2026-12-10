@@ -10,13 +10,14 @@ use canon
 use canon/fixtures.{
   ada_payment, between, burn_state, key_address, lease, lease_input,
   lease_output, lessee_key, lessor_key, lessor_token_input, originate_tx,
-  own_ref, pay_tx, payment, policy, seed, settings_name, settings_observed,
-  settings_policy, terms, usd_name, usd_policy, usd_terms,
+  own_ref, pay_tx, payment, policy, seed, settings_history, settings_input,
+  settings_name, settings_observed, settings_policy, terms, usd_name, usd_policy,
+  usd_terms,
 }
 use canon/logic
 use canon/types.{
-  Burn, DeclareDefault, LeaseDatum, Originate, Pay, Purchase, Return, SetPayout,
-  Terminate,
+  Burn, DeclareDefault, LeaseDatum, LeaseTerms, Originate, Pay, Purchase, Return,
+  SetPayout, Terminate,
 }
 use cardano/assets.{from_asset, from_lovelace}
 use cardano/transaction.{OutputReference, Transaction, placeholder}
@@ -282,4 +283,152 @@ test lease_id_known_vector() {
       output_index: 1,
     },
   ) == #"24d5dc50f1be2d6492ef017bdb8a77ff8451b521c3d49f11e9359f85"
+}
+
+// Boundary of `settings.index > 0`: the smallest valid index.
+test originate_with_index_one() {
+  let d = LeaseDatum { ..lease(terms(True), 0), origin_index: 1 }
+  let tx = originate_tx(d)
+  mint(
+    Originate { seed: seed() },
+    Transaction { ..tx, reference_inputs: [settings_input(False, 1)] },
+  )
+}
+
+// Boundary of the cure rule: the transaction is valid up to exactly 2000, the
+// due time of installment 2. Paying on the due date is not arrears (ERC-8348),
+// so after paying installment 1 nothing is overdue and the default is cured.
+test cure_at_the_exact_due_time_of_the_next_installment() {
+  let d = LeaseDatum {
+    ..lease(terms(False), 0),
+    default_declared_at: Some(1_600),
+  }
+  let tx = Transaction {
+    ..placeholder,
+    inputs: [lease_input(d)],
+    outputs: [
+      ada_payment(100_000_000),
+      lease_output(LeaseDatum { ..d, paid: 1, default_declared_at: None }),
+    ],
+  }
+    |> between(1_900, 2_000)
+  spend(d, Pay, tx)
+}
+
+// Boundaries of every term check at origination: the smallest values the
+// validator accepts (one installment of one unit, one ms period, no grace,
+// free purchase option, 1 ms termination delay, 2 ms index tolerance so the
+// recovery grace is 1 ms).
+test originate_with_minimal_terms() {
+  let t = LeaseTerms {
+    ..terms(True),
+    installment: 1,
+    installments: 1,
+    period: 1,
+    grace: 0,
+    purchase_price: 0,
+    termination_delay: 1,
+    index_tolerance: 2,
+  }
+  originate_ok(lease(t, 0))
+}
+
+fn originate_ok(d: LeaseDatum) -> Bool {
+  mint(Originate { seed: seed() }, originate_tx(d))
+}
+
+// Boundary of liveness rule A: the index is judged at the upper bound, and an
+// index observed exactly `index_tolerance` before it still counts as fresh
+// (tolerance 10_000, observed at 1_000, window up to 11_000).
+test declare_default_with_index_at_the_tolerance_limit() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 10_900, 11_000),
+    reference_inputs: [settings_observed(1_000, 1_000)],
+  }
+  spend(d, DeclareDefault, tx)
+}
+
+// Rule B: after an outage (previous observation at 0, current at 20_000, a
+// gap above the 10_000 tolerance) the index must stay fresh for the recovery
+// grace (5_000) before a default: the window must start at 25_000 or later.
+test declare_default_after_the_recovery_grace() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 25_000, 25_100),
+    reference_inputs: [settings_history(1_000, 0, 20_000)],
+  }
+  spend(d, DeclareDefault, tx)
+}
+
+// Rule B with regular updates: a gap within the tolerance needs no wait, the
+// previous observation already covers the grace window.
+test declare_default_right_after_a_regular_update() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 20_001, 20_100),
+    reference_inputs: [settings_history(1_000, 12_000, 20_000)],
+  }
+  spend(d, DeclareDefault, tx)
+}
+
+fn terminate_indexed_tx(d: LeaseDatum, settings) -> Transaction {
+  Transaction {
+    ..placeholder,
+    inputs: [lease_input(d), lessor_token_input()],
+    reference_inputs: [settings],
+    mint: burn_state(),
+  }
+    |> between(30_000, 30_100)
+}
+
+test terminate_indexed_lease_with_fresh_index() {
+  let d = LeaseDatum {
+    ..lease(terms(True), 0),
+    default_declared_at: Some(1_600),
+  }
+  spend(d, Terminate, terminate_indexed_tx(d, settings_observed(1_000, 25_000)))
+}
+
+// Boundary of the usable-index check when paying: index 1 is the smallest
+// usable value. 100 ada × 1 / 1000 = 0.1 ada.
+test pay_indexed_installment_at_index_one() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..pay_tx(d, 100_000),
+    reference_inputs: [settings_observed(1, 0)],
+  }
+  spend(d, Pay, tx)
+}
+
+// Rule B boundaries (tolerance 10_000, grace 5_000, window starting at 20_001
+// so the grace window starts at 15_001):
+// the previous observation exactly at the start of the grace window...
+test declare_default_with_previous_observation_at_grace_start() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 20_001, 20_100),
+    reference_inputs: [settings_history(1_000, 15_001, 20_000)],
+  }
+  spend(d, DeclareDefault, tx)
+}
+
+// ... and a gap between observations of exactly the tolerance.
+test declare_default_after_a_gap_equal_to_the_tolerance() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 20_001, 20_100),
+    reference_inputs: [settings_history(1_000, 10_000, 20_000)],
+  }
+  spend(d, DeclareDefault, tx)
+}
+
+// Boundary of the usable-index check for default actions.
+test declare_default_with_index_one() {
+  let d = lease(terms(True), 0)
+  let tx = Transaction {
+    ..declare_tx(d, 1_501, 1_600),
+    reference_inputs: [settings_observed(1, 1_000)],
+  }
+  spend(d, DeclareDefault, tx)
 }
