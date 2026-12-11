@@ -106,6 +106,7 @@ async function main() {
       for (const l of await canon.leases()) {
         const st = leaseStatus(l.datum, now, s.config);
         console.log(`Lease ${l.datum.leaseId}  ${st.status}  paid ${l.datum.paid}/${l.datum.terms.installments}  ${l.datum.legal.jurisdiction} ${l.datum.legal.assetReference}`);
+        console.log(`  at ${l.utxo.input.txHash}#${l.utxo.input.outputIndex}`);
       }
       return;
     }
