@@ -32,6 +32,17 @@ export function Connect({
     <section className="connect">
       <div className="connect-hero">
         <BrandMark theme={theme} size={64} />
+        <p className="about">{t("about.what")}</p>
+        <ol className="about-steps" aria-label={t("about.cycle")}>
+          <li>{t("about.step1")}</li>
+          <li>{t("about.step2")}</li>
+          <li>{t("about.step3")}</li>
+        </ol>
+        <p className="about-more">
+          <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
+            {t("about.more")}
+          </a>
+        </p>
         <h2>{t("connect.title")}</h2>
         <p className="muted">{t("connect.sub")}</p>
       </div>

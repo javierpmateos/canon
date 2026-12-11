@@ -18,6 +18,13 @@ const en = {
   "app.tagline": "On-chain financial leasing",
   "lang.label": "Language",
 
+  "about.what":
+    "Financial leasing: the lessee uses an asset and pays fixed or inflation-indexed installments, and at the end may buy it for a residual price. Canon runs that contract on Cardano. Each lease is one UTxO and the validator checks every payment.",
+  "about.cycle": "Lease lifecycle",
+  "about.step1": "Originate",
+  "about.step2": "Pay, or default and cure",
+  "about.step3": "Purchase or return",
+  "about.more": "How it works, security and business model →",
   "connect.title": "Where do you want to try it?",
   "connect.sub": "Same app, three networks. Pick the one that fits.",
   "demo.kicker": "Nothing to install",
@@ -202,6 +209,13 @@ export type Key = keyof typeof en;
 const es: Record<Key, string> = {
   "app.tagline": "Leasing financiero on-chain",
   "lang.label": "Idioma",
+  "about.what":
+    "Leasing financiero: el arrendatario usa un bien, paga cuotas fijas o ajustadas por inflación y al final puede comprarlo por un valor residual. Canon ejecuta ese contrato en Cardano. Cada leasing es un UTxO y el validador controla cada pago.",
+  "about.cycle": "Ciclo de un leasing",
+  "about.step1": "Originar",
+  "about.step2": "Pagar, o caer en default y curarlo",
+  "about.step3": "Comprar o devolver",
+  "about.more": "Cómo funciona, seguridad y modelo de negocio →",
   "connect.title": "¿Dónde querés probarla?",
   "connect.sub": "Misma app, tres redes. Elegí según para qué la usás.",
   "demo.kicker": "Sin instalar nada",
@@ -376,6 +390,13 @@ const es: Record<Key, string> = {
 const pt: Record<Key, string> = {
   "app.tagline": "Leasing financeiro on-chain",
   "lang.label": "Idioma",
+  "about.what":
+    "Leasing financeiro: o arrendatário usa um bem, paga parcelas fixas ou corrigidas pela inflação e no final pode comprá-lo por um valor residual. O Canon executa esse contrato na Cardano. Cada leasing é um UTxO e o validador confere cada pagamento.",
+  "about.cycle": "Ciclo de um leasing",
+  "about.step1": "Originar",
+  "about.step2": "Pagar, ou entrar em default e regularizar",
+  "about.step3": "Comprar ou devolver",
+  "about.more": "Como funciona, segurança e modelo de negócio →",
   "connect.title": "Onde você quer testar?",
   "connect.sub": "Mesmo app, três redes. Escolha a que serve para você.",
   "demo.kicker": "Sem instalar nada",
