@@ -31,7 +31,7 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 |---|---|
 | Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 from the independent review + 15 property-based, all pass |
 | Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 88 tampered payments: the validator agreed with the model on every one |
-| Mutation testing, `canon.ak` + `logic.ak` | 165 mutants: 118 killed, 44 do not compile, **3 survive, all equivalent** (below) |
+| Mutation testing, `canon.ak` + `logic.ak` | 180 mutants: 132 killed, 45 do not compile, **3 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 

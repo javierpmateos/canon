@@ -123,6 +123,9 @@ just status          # index, settings and leases on chain
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
+| Demo lease `0af7b789…5e2e` originated | [`3c6fa848…8b9b`](https://preprod.cardanoscan.io/transaction/3c6fa848c7a012b28ac41b96e06c3a9c27e4dc9f2d4511ab5a5a892592148b9b) |
+| Demo lease: installment 1 paid (CLI) | [`cb5c9458…67f5`](https://preprod.cardanoscan.io/transaction/cb5c94587a104e390b1a5a3eb07c9c63ac9b06619649275d84f8fecbab3d67f5) |
+| Demo lease: installment 2 paid (Lace, from the app) | [`2e026679…90b8`](https://preprod.cardanoscan.io/transaction/2e0266798e3c9fce535473e0faf253433b31917de9701c360dc38968d0d590b8) |
 
 The validator was redeployed after the independent review (R1 and R2 in
 [`SECURITY.md`](SECURITY.md)). The same Settings serve the fixed validator.
@@ -153,7 +156,7 @@ mode reads this file, so it opens on the deployed protocol.
   each with a test that fails without the fix. See R1–R4 in
   [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
-  and `logic.ak` is weakened in turn (165 mutants), and some test must fail.
+  and `logic.ak` is weakened in turn (180 mutants), and some test must fail.
   Every mutant that compiles is killed except 3, which are equivalent (no
   transaction can tell them apart). See [`SECURITY.md`](SECURITY.md).
 - **Lifecycle fuzzing** (`just security-fuzz-canon`): random leases and random
