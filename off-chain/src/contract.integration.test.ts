@@ -90,9 +90,21 @@ async function poll<T>(
 
     // Fund from the faucet: a small UTxO usable as collateral + large ones to
     // spend. NOTE: Yaci's topup amount is in ADA, not lovelace.
-    await provider.addressTopup(address, "10"); // collateral
-    await provider.addressTopup(address, "10000");
-    await provider.addressTopup(address, "10000");
+    // The faucet can fail while one of its own top-ups is still settling, so
+    // each top-up is retried (as in canon.integration.test.ts).
+    const topup = async (ada: string) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await provider.addressTopup(address, ada);
+        } catch (e) {
+          if (attempt >= 10) throw e;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+    };
+    await topup("10"); // collateral
+    await topup("10000");
+    await topup("10000");
     await poll(
       () => provider.fetchAddressUTxOs(address),
       (utxos) => utxos.length >= 3,

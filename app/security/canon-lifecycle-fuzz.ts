@@ -26,7 +26,9 @@
 // one unit less, and every such variant must be rejected.
 //
 // After each accepted action it checks: the lease datum equals the model's,
-// the lease UTxO still holds exactly its deposit and state token, and the
+// the lease UTxO still holds exactly its deposit and state token, the state
+// token exists exactly while the lease lives and the lessor token stays one,
+// in the lessor's wallet (token conservation), and the
 // payment reached the payout address, tagged with the lease's output
 // reference, for exactly the (indexed) amount due.
 //
@@ -259,6 +261,23 @@ async function run(r: number) {
       if (lovelaceOf(l.utxo) !== m.deposit || state?.quantity !== "1" || units.length !== 2)
         fail(`${where(step, what)}: the lease UTxO no longer holds exactly its deposit and state token`);
     }
+    // Token conservation: one state token while the lease lives and none once it
+    // closes; the lessor token stays exactly one, in the lessor's wallet.
+    const holders = [lessor.address, lessee.address, asLessee.address];
+    const count = async (unit: string) => {
+      let n = 0n;
+      for (const a of holders)
+        for (const u of await chain.fetchAddressUTxOs(a))
+          n += BigInt(u.output.amount.find((x) => x.unit === unit)?.quantity ?? "0");
+      return n;
+    };
+    const states = await count(asLessee.stateUnit(leaseId));
+    if (states !== (m.open ? 1n : 0n)) fail(`${where(step, what)}: ${states} state tokens exist, expected ${m.open ? 1 : 0}`);
+    let lessorTokens = 0n;
+    for (const u of await chain.fetchAddressUTxOs(lessor.address))
+      lessorTokens += BigInt(u.output.amount.find((x) => x.unit === asLessee.lessorUnit(leaseId))?.quantity ?? "0");
+    if (lessorTokens !== 1n || (await count(asLessee.lessorUnit(leaseId))) !== 1n)
+      fail(`${where(step, what)}: the lessor token is not exactly one, in the lessor's wallet`);
     if (payment) {
       const outs = await chain.fetchUTxOs(payment.hash);
       const tagged = outs.filter((u) => u.output.address === lessor.address && u.output.plutusData);

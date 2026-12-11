@@ -14,7 +14,7 @@ import {
   stateName,
   indexGate,
 } from "./canon.js";
-import { canonSettingsData, decodeCanonSettings } from "./canon-settings.js";
+import { canonSettingsData, decodeCanonSettings, withIndex } from "./canon-settings.js";
 
 // Off-chain mirrors of on-chain rules. Each value here is cross-checked with
 // the same case in on-chain/validators/canon.test.ak.
@@ -111,5 +111,15 @@ describe("index liveness gate (mirrors the Aiken boundary tests)", () => {
   });
   it("a zero index closes default actions", () => {
     expect(indexGate({ ...cfg(0, 1), index: 0n }, 10_000)).toBeNull();
+  });
+  it("a regular update keeps the previous observation", () => {
+    expect(withIndex(cfg(5_000, 12_000), 1_100n, 20_000).indexPreviousObservedAt).toBe(12_000);
+  });
+  it("recovering from a zero index waits the full grace (fail-closed)", () => {
+    // Payments were closed while the zero index was in force: the gap is
+    // invisible to rule B, so the publication restarts the history.
+    const fixed = withIndex({ ...cfg(5_000, 10_000), index: 0n }, 1_000n, 20_000);
+    expect(fixed.indexPreviousObservedAt).toBe(20_000);
+    expect(indexGate(fixed, 10_000)?.from).toBe(25_000);
   });
 });

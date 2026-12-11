@@ -13,13 +13,19 @@
     "launchTx": "a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9"
   },
   "canon": {
-    "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
-    "policyId": "12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec"
+    "scriptAddress": "addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97",
+    "policyId": "ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0"
   },
-  "demoLeases": [
-    {
-      "leaseId": "31996a9db0d032206d19c60db2ef6e7c0c792e8706f9cb70e57b1eab",
-      "originateTx": "da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004"
-    }
-  ]
+  "demoLeases": [],
+  "supersededCanon": {
+    "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
+    "policyId": "12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec",
+    "demoLeases": [
+      {
+        "leaseId": "31996a9db0d032206d19c60db2ef6e7c0c792e8706f9cb70e57b1eab",
+        "originateTx": "da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004"
+      }
+    ],
+    "note": "Canon before the independent review (SECURITY.md R1, R2). Superseded: the same Settings now serve the fixed validator."
+  }
 }

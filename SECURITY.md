@@ -12,11 +12,12 @@ the hackathon. It is declared in the README.
 | Properties | Invariants checked on generated cases (aiken-lang/fuzz): every amount, index and window, not just the chosen ones | `on-chain/validators/canon_properties.test.ak` |
 | Differential | Random lifecycles against the compiled validator; an independent model predicts each verdict and the resulting lease | `app/security/canon-lifecycle-fuzz.ts` |
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
+| Independent review | A separate agent that had not written the code audited the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 157 Aiken tests (142 unit, 15 property-based); the summary
-                        # reports 1642 checks: each property counts its 100 cases
+just test-on-chain     # 172 Aiken tests (157 unit, 15 property-based); the summary
+                        # reports 1657 checks: each property counts its 100 cases
 just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
@@ -28,7 +29,7 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 property-based, all pass |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 from the independent review + 15 property-based, all pass |
 | Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 88 tampered payments: the validator agreed with the model on every one |
 | Mutation testing, `canon.ak` + `logic.ak` | 165 mutants: 118 killed, 44 do not compile, **3 survive, all equivalent** (below) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
@@ -38,6 +39,41 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 Each of these was found by the tests or the review during the hackathon and
 is fixed. Every fix has a test that fails without it.
+
+**R1. A payout no payment could reach (found by the independent review).** The
+lessor token holder could `SetPayout` to an address that no ledger output can
+carry, such as a 1-byte key hash. Every `Pay` then failed, and after the grace
+the lessor could declare a default and terminate, keeping the deposit: exactly
+the "default a lessee who could not pay" that the liveness rules exist to
+prevent. `SetPayout` and `Originate` now require a payable address (28-byte
+payment and stake hashes, no pointer).
+Tests: `review_set_payout_short_key_hash`, `_short_script_hash`,
+`_short_stake_hash`, `_pointer_stake`, `review_originate_with_unpayable_payout`,
+`review_unpayable_payout_cannot_be_reached_by_default`, and three controls that
+real addresses (key + stake key, script + script stake, script payout) still pass.
+
+**R2. The lessor token locked inside the lease (independent review).** An
+origination could put the lessor token in the lease UTxO itself. Since the
+lessor check looks for the token among the spent inputs, anyone spending the
+lease would then act as the lessor. `Originate` now requires the lease output
+to hold no lessor token.
+Test: `review_originate_with_lessor_token_inside_lease`.
+
+**R3. Recovery after a zero index (independent review).** Rule B sees
+observation times, not values, so an outage caused by publishing index 0 (which
+closes indexed payments) left no gap behind it. The off-chain publisher now
+treats a fix after an unusable index as a fresh history, so defaults wait the
+full recovery grace (`withIndex`, unit-tested). On chain this remains an
+operating rule of the Settings administrator (see *Accepted by design*).
+
+**R4. Five checks no test guarded (independent review).** The reviewer weakened
+each one by hand and the whole suite still passed: the cure on the last
+installment, the state-token check on the spent input (a look-alike UTxO riding
+on a genuine burn), the lessor token as a reference input, the seed as a
+reference input, and the tag on the purchase payment. Each now has a test.
+Tests: `review_last_installment_cures_late`, `review_fake_lease_rides_on_a_real_burn`,
+`review_lessor_token_as_reference_input`, `review_seed_as_reference_input`,
+`review_purchase_paid_with_another_leases_tag`.
 
 **C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
 of the index was judged at the window's lower bound. A lessor could build a
@@ -107,6 +143,13 @@ Each one now has a test, and the mutant it let through is now killed.
 - **Pausing originations never blocks payments.**
 - **Fail-closed history.** With only two observations kept, a newly launched
   Settings blocks defaults on indexed leases for one grace period.
+- **A fix after a zero index must restart the history** (R3). The bundled
+  publisher does it; a custom one must set the previous observation time to
+  the new one.
+- **The lessor can spend the lease to change the payout at any time**, which
+  invalidates a payment built against the old lease UTxO; the payer rebuilds
+  it. Repeating this to stall a cure only costs fees, so it is an operational
+  risk for a hostile lessor rather than a theft. Not prevented on chain.
 
 ## Limits
 
@@ -128,6 +171,7 @@ Each one now has a test, and the mutant it let through is now killed.
 - [x] **Continuing output.** Address (stake part included), value and datum are checked, each one changed alone. *(`attack_pay_changes_*`, `attack_pay_takes_deposit`, `attack_pay_changes_lease_stake_key`)*
 - [x] **Minting.** Exact token set, names derived from the seed, quantities, seed spent. *(23 `attack_originate_*`)*
 - [x] **Burn semantics.** Closing a lease must burn its state token, or the token could leave the script. *(`attack_purchase_without_burning_state`, `attack_return_without_burning_state`, `attack_terminate_without_burning_state`)*
+- [x] **Addresses taken from redeemers or datums.** Checked to be payable on the ledger. *(R1, `review_set_payout_*`)*
 - [x] **Authorization.** Lessee by credential (key or withdraw-0 script), lessor by token. Each role tried by the other party and by a third party. *(`*_by_third_party`, `attack_set_payout_with_forged_lessor_token`)*
 - [x] **Time.** Each rule uses the bound that cannot be abused: lower for "after", upper for "fresh until" and for recording the default. *(C1, `attack_declare_backdated`, `attack_cure_without_upper_bound`)*
 - [x] **Reference inputs.** Settings identified by policy **and** name from validator parameters, read from `reference_inputs` only. *(`attack_*_fake_settings`, `attack_pay_indexed_settings_as_spent_input`)*

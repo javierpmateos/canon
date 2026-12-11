@@ -42,6 +42,11 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           // The state token starts its life locked at this very script.
           out.address.payment_credential == Script(policy_id),
           out.reference_script == None,
+          // The lessor token leaves with the lessor, never inside the lease:
+          // locked in the lease input it would let anyone act as the lessor.
+          quantity_of(out.value, policy_id, lessor) == 0,
+          // Installments must have somewhere to go.
+          logic.payable(lease.payout),
           lease.lease_id == id,
           lease.paid == 0,
           lease.default_declared_at == None,
@@ -208,6 +213,8 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
 
       SetPayout { payout } -> and {
           lessor_signed(),
+          // Never an address no payment can reach (see `logic.payable`).
+          logic.payable(payout),
           continues_as(LeaseDatum { ..lease, payout }),
         }
     }

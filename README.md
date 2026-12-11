@@ -118,14 +118,16 @@ just status          # index, settings and leases on chain
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec`](https://preprod.cardanoscan.io/tokenPolicy/12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec) |
-| Canon lease address | [`addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw`](https://preprod.cardanoscan.io/address/addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw) |
+| Canon script hash = lease policy id | [`ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0`](https://preprod.cardanoscan.io/tokenPolicy/ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0) |
+| Canon lease address | [`addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97`](https://preprod.cardanoscan.io/address/addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `31996a9d…1eab` originated | [`da91f04b…d004`](https://preprod.cardanoscan.io/transaction/da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004) |
-| Demo lease: installment 1 paid (CLI) | [`f1c15212…c0e7`](https://preprod.cardanoscan.io/transaction/f1c15212d9dddba39eae1d8a413a57dd2dc57b2234dbce5a88c32e4a8e02c0e7) |
-| Demo lease: installment 2 paid (Lace, from the app) | [`2185be38…227f`](https://preprod.cardanoscan.io/transaction/2185be388f9a1528a13a1ea4ccaa0c392cf12fc3cd3f31e6f0c4b9059e6b227f) |
+
+The validator was redeployed after the independent review (R1 and R2 in
+[`SECURITY.md`](SECURITY.md)). The same Settings serve the fixed validator.
+The earlier one, at policy `12eb92f7…beec` with a demo lease paid twice, is
+superseded and kept in `deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
 [`deployments/preprod.json`](deployments/preprod.json). The app in wallet
@@ -133,15 +135,23 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **157 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **172 Aiken tests.** 34 cover the paths a real lease takes and the exact
   edge of every rule. 15 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  The other 30 are the template's. Aiken's summary reports 1642 checks,
-  because each property counts its 100 generated cases.
+  15 come from an independent review (below). The other 30 are the
+  template's. Aiken's summary reports 1657 checks, because each property
+  counts its 100 generated cases.
+- **Independent review.** A separate agent that had not written the code
+  audited the validator with the same fixtures. It found one serious hole:
+  the lessor could set a payout address no ledger output can carry, making
+  every payment impossible, and then default the lessee. It also found a
+  hardening issue and five checks no test guarded. All are fixed or covered,
+  each with a test that fails without the fix. See R1–R4 in
+  [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
   and `logic.ak` is weakened in turn (165 mutants), and some test must fail.
   Every mutant that compiles is killed except 3, which are equivalent (no
@@ -152,8 +162,10 @@ mode reads this file, so it opens on the deployed protocol.
   compiled validator. An independent model written from the spec predicts
   every verdict and the lease after it. Default and termination windows are
   sent raw, bypassing the off-chain checks, so the validator alone decides.
-  Every honest payment is paired with tampered ones that must fail. No
-  disagreement in 40 runs (about 450 actions).
+  Every honest payment is paired with tampered ones that must fail, and
+  token conservation is checked after every step (one state token while the
+  lease lives, none after; the lessor token stays one). No disagreement in
+  40 runs (about 450 actions).
 - **Off-chain unit tests**, written as vectors shared with the Aiken tests
   (lease ids, indexation, liveness gate).
 - **Devnet integration test** on Yaci: two parties, the full lifecycle

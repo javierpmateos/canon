@@ -5,7 +5,9 @@ use aiken/crypto.{blake2b_224}
 use aiken/interval.{Finite}
 use aiken/primitive/bytearray
 use canon/types.{CanonConfig, CanonSettings, LeaseDatum, LeaseTerms}
-use cardano/address.{Address}
+use cardano/address.{
+  Address, Credential, Inline, Pointer, Script, VerificationKey,
+}
 use cardano/assets.{AssetName, Assets, PolicyId, quantity_of}
 use cardano/transaction.{
   InlineDatum, Output, OutputReference, Transaction, ValidityRange,
@@ -204,4 +206,27 @@ pub fn lessor_present(tx: Transaction, policy: PolicyId, id: ByteArray) -> Bool 
     tx.inputs,
     fn(i) { quantity_of(i.output.value, policy, lessor_name(id)) >= 1 },
   )
+}
+
+/// Whether outputs can be sent to `address` on the ledger: 28-byte payment
+/// and stake hashes, and no pointer stake reference. The payout address is
+/// the only place installments can go, so a lessor who could set an address
+/// no output can carry would make every payment impossible, and could then
+/// default a lessee who wanted to pay.
+pub fn payable(address: Address) -> Bool {
+  let hash_ok =
+    fn(c: Credential) {
+      when c is {
+        VerificationKey(h) -> bytearray.length(h) == 28
+        Script(h) -> bytearray.length(h) == 28
+      }
+    }
+  and {
+    hash_ok(address.payment_credential),
+    when address.stake_credential is {
+      None -> True
+      Some(Inline(c)) -> hash_ok(c)
+      Some(Pointer { .. }) -> False
+    },
+  }
 }

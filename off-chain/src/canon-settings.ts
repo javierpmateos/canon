@@ -65,8 +65,17 @@ export function initialConfig(
 }
 
 /** A new index observation; the current one becomes the previous. */
+/**
+ * The next config after publishing `index`, observed at `observedAt`.
+ *
+ * Rule B sees observation times only, not values. If the index being replaced
+ * is unusable (zero or negative), indexed payments were closed while it was in
+ * force, so the outage must count as a gap: the previous observation is set to
+ * the new one, and defaults then wait the full recovery grace (fail-closed).
+ */
 export function withIndex(current: CanonConfig, index: bigint, observedAt: number): CanonConfig {
-  return { ...current, index, indexObservedAt: observedAt, indexPreviousObservedAt: current.indexObservedAt };
+  const previous = current.index > 0n ? current.indexObservedAt : observedAt;
+  return { ...current, index, indexObservedAt: observedAt, indexPreviousObservedAt: previous };
 }
 
 export type CanonSettingsState = {
