@@ -120,6 +120,14 @@ mode reads this file, so it opens on the deployed protocol.
   and `logic.ak` is weakened in turn (165 mutants), and some test must fail.
   Every mutant that compiles is killed except 3, which are equivalent (no
   transaction can tell them apart). See [`SECURITY.md`](SECURITY.md).
+- **Lifecycle fuzzing** (`just security-fuzz-canon`): random leases and random
+  sequences of payments, defaults, terminations, purchases, returns and index
+  updates, with time jumps aimed at the edge of each rule, run against the
+  compiled validator. An independent model written from the spec predicts
+  every verdict and the lease after it. Default and termination windows are
+  sent raw, bypassing the off-chain checks, so the validator alone decides.
+  Every honest payment is paired with tampered ones that must fail. No
+  disagreement in 40 runs (about 450 actions).
 - **Off-chain unit tests**, written as vectors shared with the Aiken tests
   (lease ids, indexation, liveness gate).
 - **Devnet integration test** on Yaci: two parties, the full lifecycle

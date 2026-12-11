@@ -8,7 +8,8 @@
     "build": "tsc -p . && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "security:fuzz": "tsx security/vesting-fuzz.ts"
+    "security:fuzz": "tsx security/vesting-fuzz.ts",
+    "security:canon-fuzz": "tsx security/canon-lifecycle-fuzz.ts"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",

@@ -91,6 +91,12 @@ security-fuzz seed="20261210" runs="40":
     @echo '{{BOLD + CYAN}}▶ security · vesting fuzz · Scalus offline{{NORMAL}}'
     cd app && ([ -d node_modules ] || npm install) && npx tsx security/vesting-fuzz.ts --seed {{seed}} --runs {{runs}} --why
 
-# Attack tests + mutation testing + vesting fuzz
-security: test-on-chain security-mutate security-fuzz
+# Stateful differential fuzzing of the Canon lifecycle against the real validator (about 1 min).
+security-fuzz-canon seed="20261211" runs="40":
+    @echo '{{BOLD + CYAN}}▶ security · Canon lifecycle fuzz · Scalus offline{{NORMAL}}'
+    cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
+    cd app && ([ -d node_modules ] || npm install) && npx tsx security/canon-lifecycle-fuzz.ts --seed {{seed}} --runs {{runs}}
+
+# Attack tests + mutation testing + lifecycle fuzz + vesting fuzz
+security: test-on-chain security-mutate security-fuzz-canon security-fuzz
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Security suite passed  {{NORMAL}}'

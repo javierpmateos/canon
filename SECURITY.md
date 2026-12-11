@@ -10,12 +10,14 @@ the hackathon. It is declared in the README.
 | Targeted scenarios | Every `attack_*` test starts from a transaction the validator accepts and changes **one** thing. It must be rejected. | `on-chain/validators/canon_security.test.ak` |
 | Boundaries | Accepted cases at the exact edge of each time and amount rule | `on-chain/validators/canon.test.ak` |
 | Properties | Invariants checked on generated cases (aiken-lang/fuzz): every amount, index and window, not just the chosen ones | `on-chain/validators/canon_properties.test.ak` |
+| Differential | Random lifecycles against the compiled validator; an independent model predicts each verdict and the resulting lease | `app/security/canon-lifecycle-fuzz.ts` |
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
 just test-on-chain     # 157 Aiken tests (142 unit, 15 property-based); the summary
                         # reports 1642 checks: each property counts its 100 cases
+just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
 ```
@@ -27,6 +29,7 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 | Check | Result |
 |---|---|
 | Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 property-based, all pass |
+| Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 88 tampered payments: the validator agreed with the model on every one |
 | Mutation testing, `canon.ak` + `logic.ak` | 165 mutants: 118 killed, 44 do not compile, **3 survive, all equivalent** (below) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
@@ -110,6 +113,11 @@ Each one now has a test, and the mutant it let through is now killed.
 - Not implemented: late fees, early payoff, partial payments, mutual termination.
 - Mutation operators are syntactic. A full score means each of *these*
   weakenings is caught, not that the validator is correct.
+- The lifecycle fuzz checks itself by breaking its own model: it catches a
+  model off by one second at the grace, termination delay and rule A edges,
+  and a wrong recovery grace or cure rule. It misses an exact-millisecond
+  equality at rule B, which the Aiken boundary tests cover. Like the vesting
+  fuzz, it runs on the SimChain: no signature or fee checks.
 - No formal verification of Canon. The Settings validator from
   contracts-library ships Lean proofs. Canon only reads it.
 
