@@ -114,6 +114,27 @@ just demo-lease      # originate a sample lease
 just status          # index, settings and leases on chain
 ```
 
+### Repository layout
+
+The `cardano-init` scaffold (`on-chain/`, `off-chain/`, `devnet/`,
+`blueprint/`, `spec/`, the `Justfile`s and `AGENTS.md`) is unchanged in shape;
+these folders were added:
+
+| Folder | What it holds |
+|---|---|
+| `app/` | The web app behind `just frontend` (Vite + React); `app/.env.example` |
+| `deployments/` | Preprod addresses and policy ids written by `just deploy` |
+| `security/` | Mutation testing (`mutate.py`) and its latest report |
+| `docs/` | Images for this README |
+| `.github/workflows/` | Publishes the demo mode to GitHub Pages |
+
+Where each hackathon requirement lives: validators in
+`on-chain/validators/canon.ak` and `on-chain/lib/canon/`, their tests in
+`on-chain/validators/*.test.ak`, the devnet end-to-end test in
+`off-chain/src/canon.integration.test.ts`, the frontend in `app/`, the
+preprod addresses and policy ids in the table below, and the pre-existing
+components at the end of this file.
+
 ## Preprod deployment
 
 | What | Value |
