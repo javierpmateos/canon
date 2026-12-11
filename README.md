@@ -76,7 +76,7 @@ declares it as such. The contract limits what a late or wrong oracle can do:
   `applyDelay`, so a publication can be reviewed before it takes effect. The
   preprod demo uses a delay of 0.
 
-Next steps: feed the index from a Cardano oracle network (Orcfax or Charli3)
+Next steps: feed the index from a Cardano oracle network such as Orcfax
 reading the official source (the BCRA publishes UVA and CER daily), move the
 administrator to a multisig of lessors, and cap the change between two
 publications.
