@@ -4,7 +4,8 @@
 import type { Anatomy as A, AnatomyInput, AnatomyOutput } from "../chain/anatomy";
 import { explain } from "../chain/anatomy";
 import { ada, short } from "../chain/format";
-import { THEMES, type ThemeId } from "../themes";
+import type { ThemeId } from "../themes";
+import { t as tr, useLang } from "../i18n";
 import { Glyph } from "./Glyph";
 
 export type Phase = "building" | "review" | "signing" | "submitting" | "confirming" | "done" | "error";
@@ -22,10 +23,12 @@ export type Flow = {
 const STEP_OF: Record<Phase, number> = { building: 0, review: 0, signing: 1, submitting: 2, confirming: 2, done: 4, error: -1 };
 
 export function Lifecycle({ phase, theme }: { phase: Phase; theme: ThemeId }) {
+  useLang();
+  void theme;
   const at = STEP_OF[phase];
-  const steps = THEMES[theme].steps;
+  const steps = tr("tx.steps").split("|");
   return (
-    <ol className="lifecycle" aria-label="Estado de la transacción">
+    <ol className="lifecycle" aria-label={tr("tx.status")}>
       {steps.map((s, i) => {
         const state = phase === "error" ? "idle" : i < at ? "done" : i === at ? "now" : "idle";
         return (
@@ -40,8 +43,8 @@ export function Lifecycle({ phase, theme }: { phase: Phase; theme: ThemeId }) {
 }
 
 function who(addr: string, me: string, isScript: boolean) {
-  if (addr === me) return "vos";
-  if (isScript) return "contrato";
+  if (addr === me) return tr("an.you");
+  if (isScript) return tr("an.contract");
   return short(addr, 12, 6);
 }
 
@@ -79,7 +82,8 @@ function OutputRow({ o, me, theme, hash, idx }: { o: AnatomyOutput; me: string; 
 }
 
 export function AnatomyView({ a, me, theme }: { a: A; me: string; theme: ThemeId }) {
-  const copy = THEMES[theme].anatomy;
+  useLang();
+  const copy = { inputs: tr("an.inputs"), middle: tr("an.middle"), outputs: tr("an.outputs") };
   const totalMem = a.scripts.reduce((s, r) => s + r.mem, 0n);
   const totalSteps = a.scripts.reduce((s, r) => s + r.steps, 0n);
   return (
@@ -87,7 +91,7 @@ export function AnatomyView({ a, me, theme }: { a: A; me: string; theme: ThemeId
       <div className="an-col">
         <h4>{copy.inputs}</h4>
         <ul>{a.inputs.map((i) => <InputRow key={i.ref} i={i} me={me} theme={theme} />)}</ul>
-        {a.referenceInputs.length > 0 && <p className="an-note">+ {a.referenceInputs.length} de referencia</p>}
+        {a.referenceInputs.length > 0 && <p className="an-note">{tr("an.refs", { n: a.referenceInputs.length })}</p>}
       </div>
 
       <div className="an-mid">
@@ -95,12 +99,12 @@ export function AnatomyView({ a, me, theme }: { a: A; me: string; theme: ThemeId
           <span className="an-mill-title">{copy.middle}</span>
           {a.mint.map((m) => (
             <span key={m.policy + m.name} className={`an-chip ${m.qty > 0n ? "mint" : "burn"}`}>
-              {m.qty > 0n ? "acuña" : "quema"} {m.qty > 0n ? m.qty.toString() : (-m.qty).toString()} «{m.label}»
+              {tr(m.qty > 0n ? "an.mint" : "an.burn")} {m.qty > 0n ? m.qty.toString() : (-m.qty).toString()} «{m.label}»
             </span>
           ))}
           {a.scripts.map((s, k) => (
             <span key={k} className="an-chip script">
-              script · {s.purpose}
+              script · {tr(`an.purpose.${s.purpose}`)}
             </span>
           ))}
           {a.scripts.length > 0 && (
@@ -108,7 +112,7 @@ export function AnatomyView({ a, me, theme }: { a: A; me: string; theme: ThemeId
               {(Number(totalMem) / 1000).toFixed(1)}K mem · {(Number(totalSteps) / 1e6).toFixed(1)}M cpu
             </span>
           )}
-          <span className="an-fee">comisión {ada(a.fee, 4)} ₳</span>
+          <span className="an-fee">{tr("an.fee", { fee: ada(a.fee, 4) })}</span>
         </div>
         <svg className="an-flow" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden>
           <path d="M0 10 H100" />
@@ -140,12 +144,14 @@ export function TxPanel({
   onSign: () => void;
   onDismiss: () => void;
 }) {
-  const t = THEMES[theme];
+  useLang();
   if (!flow) {
     return (
       <div className="tx-empty">
-        <p>Acá vas a ver cada transacción por dentro <strong>antes</strong> de firmarla: qué entra, qué ejecuta el contrato y qué sale.</p>
-        <p className="muted">Firmar sin entender es la forma más común de perder fondos.</p>
+        <p>
+          {tr("tx.empty1")} <strong>{tr("tx.empty2")}</strong> {tr("tx.empty3")}
+        </p>
+        <p className="muted">{tr("tx.empty4")}</p>
       </div>
     );
   }
@@ -161,7 +167,7 @@ export function TxPanel({
       </div>
       <Lifecycle phase={flow.phase} theme={theme} />
 
-      {flow.phase === "building" && <p className="tx-wait">Armando la transacción y evaluando el contrato…</p>}
+      {flow.phase === "building" && <p className="tx-wait">{tr("tx.building")}</p>}
 
       {flow.anatomy && (
         <>
@@ -180,19 +186,19 @@ export function TxPanel({
         {flow.phase === "review" && (
           <>
             <button className="btn btn-primary" onClick={onSign}>
-              {t.sign}
+              {tr("tx.sign")}
             </button>
             <button className="btn btn-ghost" onClick={onDismiss}>
-              Descartar
+              {tr("tx.discard")}
             </button>
           </>
         )}
         {(flow.phase === "signing" || flow.phase === "submitting" || flow.phase === "confirming") && (
-          <span className="tx-wait">{flow.phase === "signing" ? "Esperando la firma…" : flow.phase === "submitting" ? "Enviando a la red…" : "Esperando el próximo bloque…"}</span>
+          <span className="tx-wait">{tr(flow.phase === "signing" ? "tx.waitSign" : flow.phase === "submitting" ? "tx.waitSubmit" : "tx.waitBlock")}</span>
         )}
         {(flow.phase === "done" || flow.phase === "error") && (
           <button className="btn btn-ghost" onClick={onDismiss}>
-            Cerrar
+            {tr("tx.close")}
           </button>
         )}
       </div>

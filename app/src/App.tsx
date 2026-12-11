@@ -5,24 +5,28 @@ import { ada, short, timeAgo, toLovelace } from "./chain/format";
 import { browserWalletSession, demoSession, devnetSession, type InstalledWallet, type Mode, type Session } from "./chain/session";
 import type { Lease } from "@offchain/canon";
 import { canonApi, canonView, type CanonView } from "./contract/canon";
-import { DESIGN_MODE, THEMES, initialTheme, type ThemeId } from "./themes";
+import { DESIGN_MODE, initialTheme, type ThemeId } from "./themes";
+import { t, useLang } from "./i18n";
 import { TxPanel, type Flow } from "./ui/Anatomy";
 import { Glyph } from "./ui/Glyph";
-import { Connect, SlotClock, ThemeSwitcher } from "./ui/Chrome";
+import { Connect, LangSwitch, SlotClock, ThemeSwitcher } from "./ui/Chrome";
 import { CanonPanel } from "./ui/CanonPanel";
 
 // Nombre y bajada del producto: lo primero que cambiás el día del hackathon.
-const APP = { name: "Canon", tagline: "Leasing financiero on-chain" };
+const APP_NAME = "Canon";
 
 type LogEntry = { t: number; text: string; hash?: string };
 
+const netLabel = (s: Session) => t(s.mode === "demo" ? "net.demo" : s.mode === "devnet" ? "net.devnet" : "net.wallet");
+const whoLabel = (s: Session) => (s.mode === "demo" ? t("who.demo") : s.mode === "devnet" ? t("who.devnet") : s.walletLabel);
+
 function humanize(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
-  if (/No UTxOs found/i.test(msg)) return "Tu billetera está vacía. Tocá «Cargar ADA de prueba» y probá de nuevo.";
-  if (/BadInputs/i.test(msg)) return "Ese UTxO ya fue gastado (o no existe). Refrescá y probá de nuevo.";
-  if (/insufficient|not enough|UTxO Balance Insufficient/i.test(msg)) return "No te alcanza el saldo para esta operación.";
-  if (/user declined|declined|rejected by user|cancel/i.test(msg)) return "Cancelaste la firma.";
-  if (/script|evaluat|validator|crashed/i.test(msg)) return `El contrato rechazó la transacción. Detalle: ${msg.slice(0, 280)}`;
+  if (/No UTxOs found/i.test(msg)) return t("err.empty");
+  if (/BadInputs/i.test(msg)) return t("err.spent");
+  if (/insufficient|not enough|UTxO Balance Insufficient/i.test(msg)) return t("err.funds");
+  if (/user declined|declined|rejected by user|cancel/i.test(msg)) return t("err.cancel");
+  if (/script|evaluat|validator|crashed/i.test(msg)) return t("err.script", { detail: msg.slice(0, 280) });
   return msg.slice(0, 400);
 }
 
@@ -42,7 +46,7 @@ export default function App() {
   const flowId = useRef(0);
   const afterSubmit = useRef<((hash: string) => void) | null>(null);
 
-  const copy = THEMES[theme];
+  useLang();
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
@@ -61,7 +65,7 @@ export default function App() {
     try {
       const s = mode === "demo" ? await demoSession() : mode === "devnet" ? await devnetSession() : await browserWalletSession(w!);
       setSession(s);
-      addLog(`Conectado a ${s.networkLabel} con ${s.walletLabel}.`);
+      addLog(t("log.connected", { net: netLabel(s), wallet: whoLabel(s) }));
     } catch (e) {
       setConnectError(humanize(e));
     } finally {
@@ -140,15 +144,15 @@ export default function App() {
       afterSubmit.current?.(hash);
       afterSubmit.current = null;
       setFlow({ ...f, phase: "confirming", hash });
-      addLog(`${f.title}: enviada.`, hash);
+      addLog(t("log.sent", { title: f.title }), hash);
       await session.awaitTx(hash);
       session.invalidate();
       setFlow({ ...f, phase: "done", hash });
-      addLog(`${f.title}: confirmada en cadena.`, hash);
+      addLog(t("log.confirmed", { title: f.title }), hash);
       await refresh();
     } catch (e) {
       setFlow({ ...f, phase: "error", error: humanize(e) });
-      addLog(`${f.title}: falló.`);
+      addLog(t("log.failed", { title: f.title }));
     }
   };
 
@@ -167,10 +171,10 @@ export default function App() {
         if (now.length > before) break;
         await new Promise((r) => setTimeout(r, 1000));
       }
-      addLog("Cargaste ADA de prueba.");
+      addLog(t("log.topup"));
       await refresh();
     } catch (e) {
-      addLog(`El faucet falló: ${humanize(e)}`);
+      addLog(t("log.faucetFail", { err: humanize(e) }));
     } finally {
       setToppingUp(false);
     }
@@ -190,25 +194,26 @@ export default function App() {
         <div className="brand">
           <img className="brand-mark" src="/canon-mark.png" width={48} height={48} alt="" />
           <div>
-            <h1>{APP.name}</h1>
-            <p className="tagline">{APP.tagline}</p>
+            <h1>{APP_NAME}</h1>
+            <p className="tagline">{t("app.tagline")}</p>
           </div>
         </div>
+        <LangSwitch />
         {session && (
           <div className="status">
             <span className={`net net-${session.mode}`}>
-              <i /> {session.networkLabel}
+              <i /> {netLabel(session)}
             </span>
             <SlotClock tip={tip} theme={theme} />
             <span className="who" title={session.address}>
               <Glyph hash={session.address} theme={theme} size={24} />
               <span>
-                <b>{session.walletLabel}</b>
+                <b>{whoLabel(session)}</b>
                 <small>{short(session.address, 10, 6)}</small>
               </span>
             </span>
             <button className="btn btn-ghost btn-sm" onClick={() => { setSession(null); setFlow(null); }}>
-              Salir
+              {t("btn.exit")}
             </button>
           </div>
         )}
@@ -219,14 +224,13 @@ export default function App() {
       ) : (
         <main className="grid">
           <section className="panel p-wallet">
-            <h2>{copy.sections.wallet}</h2>
+            <h2>{t("sec.wallet")}</h2>
             <div className="balance">
               <span className="bal-num">{ada(balance)}</span>
               <span className="bal-unit">₳</span>
             </div>
             <p className="muted small">
-              {utxos.length} {copy.utxo}
-              {utxos.length === 1 ? "" : "s"} · cada una es una salida sin gastar (UTxO)
+              {t("utxo.count", { n: utxos.length })}
             </p>
             <ul className="utxos">
               {sorted.map((u) => {
@@ -238,7 +242,7 @@ export default function App() {
                     <Glyph hash={ref} theme={theme} size={34} title={ref} />
                     <span className="u-amt">{ada(lov)} ₳</span>
                     <span className="u-ref">{short(u.input.txHash, 6, 4)}#{u.input.outputIndex}</span>
-                    {tokens.length > 0 && <span className="u-tok">+{tokens.length} token</span>}
+                    {tokens.length > 0 && <span className="u-tok">{t("utxo.token", { n: tokens.length })}</span>}
                   </li>
                 );
               })}
@@ -246,19 +250,19 @@ export default function App() {
             <div className="row">
               {session.topup && (
                 <button className="btn btn-ghost btn-sm" disabled={toppingUp} onClick={() => void topup()}>
-                  {toppingUp ? "Cargando…" : "Cargar ADA de prueba"}
+                  {toppingUp ? t("btn.topupBusy") : t("btn.topup")}
                 </button>
               )}
               {session.reset && (
                 <button className="btn btn-ghost btn-sm" onClick={() => { session.reset!(); setSession(null); setFlow(null); setLog([]); }}>
-                  Reiniciar demo
+                  {t("btn.reset")}
                 </button>
               )}
             </div>
           </section>
 
           <section className="panel p-contract">
-            <h2>{copy.sections.contract}</h2>
+            <h2>{t("sec.contract")}</h2>
             <CanonPanel
               session={session}
               theme={theme}
@@ -272,12 +276,12 @@ export default function App() {
           </section>
 
           <section className="panel p-tx">
-            <h2>{copy.sections.tx}</h2>
+            <h2>{t("sec.tx")}</h2>
             <TxPanel flow={flow} me={session.address} theme={theme} onSign={() => void sign()} onDismiss={() => setFlow(null)} />
           </section>
 
           <section className="panel p-log">
-            <h2>{copy.sections.log}</h2>
+            <h2>{t("sec.log")}</h2>
             <ul className="log">
               {log.map((l, i) => (
                 <li key={i}>

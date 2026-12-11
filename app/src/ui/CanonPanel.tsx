@@ -14,6 +14,7 @@ import type { Session } from "../chain/session";
 import { buildLaunch, canonApi, type CanonView, keyHashOf } from "../contract/canon";
 import { Glyph } from "./Glyph";
 import type { ThemeId } from "../themes";
+import { t, useLang } from "../i18n";
 
 type RunTx = (
   title: string,
@@ -33,20 +34,27 @@ type Props = {
   runTx: RunTx;
 };
 
-const STATUS_LABEL = { active: "al día", arrears: "en mora", defaulted: "en default", completed: "completado" } as const;
+const STATUS_KEY = { active: "st.active", arrears: "st.arrears", defaulted: "st.defaulted", completed: "st.completed" } as const;
 
 function when(ms: number, now: number): string {
   const d = ms - now;
   const abs = Math.abs(d);
   const unit =
-    abs < 60_000 ? `${Math.round(abs / 1000)} s` : abs < 3_600_000 ? `${Math.round(abs / 60_000)} min` : abs < 86_400_000 ? `${Math.round(abs / 3_600_000)} h` : `${Math.round(abs / 86_400_000)} días`;
-  return d >= 0 ? `en ${unit}` : `hace ${unit}`;
+    abs < 60_000
+      ? `${Math.round(abs / 1000)} s`
+      : abs < 3_600_000
+        ? `${Math.round(abs / 60_000)} min`
+        : abs < 86_400_000
+          ? `${Math.round(abs / 3_600_000)} h`
+          : t("time.days", { n: Math.round(abs / 86_400_000) });
+  return t(d >= 0 ? "time.in" : "time.ago", { u: unit });
 }
 
 const money = (amount: bigint, t: LeaseTerms) =>
   t.currency.policyId === "" ? `${ada(amount)} ₳` : `${amount.toString()} ${short(t.currency.assetName, 6, 2)}`;
 
 export function CanonPanel({ session, theme, view, leases, utxos, chainSync, busy, runTx }: Props) {
+  useLang();
   const api = view.kind === "live" ? canonApi(session, view.deployment) : null;
   const me = keyHashOf(session.address);
   const [, tick] = useState(0);
@@ -65,24 +73,22 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
       return (
         <div className="protocol">
           <p className="small">
-            {view.kind === "missing"
-              ? "El protocolo guardado no está en esta red (¿reiniciaste la devnet?). Lanzá uno nuevo."
-              : "Canon publica el índice de ajuste (UVA, CER, una tasa) y el interruptor de originaciones en un Settings de ContractsLibrary. Tu billetera queda como su administradora."}
+            {view.kind === "missing" ? t("p.missing") : t("p.intro")}
           </p>
           <label className="inline">
-            <span>Índice inicial</span>
+            <span>{t("p.initial")}</span>
             <input value={initialIndex} inputMode="numeric" onChange={(e) => setInitialIndex(e.target.value.replace(/\D/g, ""))} />
           </label>
           <button
             className="btn btn-primary btn-sm"
             disabled={busy || !initialIndex}
             onClick={() =>
-              void runTx("Lanzar protocolo Canon", async () =>
+              void runTx(t("p.launchTx"), async () =>
                 buildLaunch(session, initialConfig(BigInt(initialIndex), await session.chainNowMs())),
               )
             }
           >
-            Lanzar protocolo
+            {t("p.launch")}
           </button>
         </div>
       );
@@ -92,40 +98,40 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
     return (
       <div className="protocol">
         <p className="small">
-          Índice <b>{config.index.toString()}</b> · observado {when(config.indexObservedAt, chainNow)} · originaciones{" "}
-          <em className={`badge ${config.originationsPaused ? "b-canjeada" : "b-activa"}`}>{config.originationsPaused ? "pausadas" : "abiertas"}</em>
+          {t("p.summary", { index: config.index.toString(), when: when(config.indexObservedAt, chainNow) })}{" "}
+          <em className={`badge ${config.originationsPaused ? "b-canjeada" : "b-activa"}`}>{t(config.originationsPaused ? "p.paused" : "p.open")}</em>
         </p>
         {view.deployment.authKeyHash !== me ? (
-          <p className="small muted">Solo la billetera administradora del protocolo publica el índice o pausa originaciones.</p>
+          <p className="small muted">{t("p.adminOnly")}</p>
         ) : pending ? (
           <p className="small">
-            Propuesta: índice <b>{pending.config.index.toString()}</b>
-            {pending.config.originationsPaused !== config.originationsPaused && (pending.config.originationsPaused ? ", pausar originaciones" : ", abrir originaciones")}.{" "}
-            {wait > 0 ? `Se aplica en ${Math.ceil(wait / 1000)} s.` : "Ya se puede aplicar."}{" "}
-            <button className="btn btn-sm" disabled={busy || wait > 0} onClick={() => void runTx("Aplicar cambio del protocolo", () => api!.apply())}>
-              Aplicar
+            {t("p.proposal", { index: pending.config.index.toString() })}
+            {pending.config.originationsPaused !== config.originationsPaused && t(pending.config.originationsPaused ? "p.propPause" : "p.propOpen")}.{" "}
+            {wait > 0 ? t("p.appliesIn", { s: Math.ceil(wait / 1000) }) : t("p.canApply")}{" "}
+            <button className="btn btn-sm" disabled={busy || wait > 0} onClick={() => void runTx(t("p.applyTx"), () => api!.apply())}>
+              {t("p.apply")}
             </button>
           </p>
         ) : (
           <div className="row">
-            <input className="narrow" placeholder="nuevo índice" value={newIndex} inputMode="numeric" onChange={(e) => setNewIndex(e.target.value.replace(/\D/g, ""))} />
+            <input className="narrow" placeholder={t("p.newIndex")} value={newIndex} inputMode="numeric" onChange={(e) => setNewIndex(e.target.value.replace(/\D/g, ""))} />
             <button
               className="btn btn-ghost btn-sm"
               disabled={busy || !newIndex || newIndex === "0"}
-              onClick={() => void runTx(`Proponer índice ${newIndex}`, () => api!.proposeIndex(config, BigInt(newIndex)))}
+              onClick={() => void runTx(t("p.publishTx", { index: newIndex }), () => api!.proposeIndex(config, BigInt(newIndex)))}
             >
-              Publicar índice
+              {t("p.publish")}
             </button>
             <button
               className="btn btn-ghost btn-sm"
               disabled={busy}
               onClick={() =>
-                void runTx(config.originationsPaused ? "Proponer abrir originaciones" : "Proponer pausar originaciones", () =>
+                void runTx(t(config.originationsPaused ? "p.openTx" : "p.pauseTx"), () =>
                   api!.proposeOriginations(config, !config.originationsPaused),
                 )
               }
             >
-              {config.originationsPaused ? "Abrir originaciones" : "Pausar originaciones"}
+              {t(config.originationsPaused ? "p.openBtn" : "p.pause")}
             </button>
           </div>
         )}
@@ -136,7 +142,7 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
   // ------------------------------------------------------------ new lease
   const demoTimes = session.mode !== "wallet";
   const [form, setForm] = useState({
-    asset: "Tractor John Deere 5075E · serie JD-0001",
+    asset: t("f.assetDefault"),
     jurisdiction: "AR",
     installment: "100",
     installments: "3",
@@ -190,63 +196,63 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
 
       {api && (
         <details className="new-lease" open={leases.length === 0}>
-          <summary>Nuevo leasing (firmás como tomador)</summary>
+          <summary>{t("f.summary")}</summary>
           <form
             className="lease-form"
             onSubmit={(e) => {
               e.preventDefault();
-              void runTx(`Originar leasing: ${form.asset.slice(0, 24)}`, originate);
+              void runTx(t("f.originateTx", { asset: form.asset.slice(0, 24) }), originate);
             }}
           >
             <label className="wide">
-              <span>Bien</span>
+              <span>{t("f.asset")}</span>
               <input value={form.asset} maxLength={64} onChange={set("asset")} />
             </label>
             <label>
-              <span>País</span>
+              <span>{t("f.country")}</span>
               <input value={form.jurisdiction} maxLength={2} onChange={set("jurisdiction")} />
             </label>
             <label>
-              <span>Cuotas</span>
+              <span>{t("f.installments")}</span>
               <input value={form.installments} inputMode="numeric" onChange={set("installments")} />
             </label>
             <label>
-              <span>Cuota (₳)</span>
+              <span>{t("f.installment")}</span>
               <input value={form.installment} inputMode="decimal" onChange={set("installment")} />
             </label>
             <label>
-              <span>Cada ({demoTimes ? "min" : "días"})</span>
+              <span>{t("f.every", { u: t(demoTimes ? "f.min" : "f.days") })}</span>
               <input value={form.period} inputMode="numeric" onChange={set("period")} />
             </label>
             <label>
-              <span>Gracia ({demoTimes ? "min" : "días"})</span>
+              <span>{t("f.grace", { u: t(demoTimes ? "f.min" : "f.days") })}</span>
               <input value={form.grace} inputMode="numeric" onChange={set("grace")} />
             </label>
             <label>
-              <span>Depósito (₳)</span>
+              <span>{t("f.deposit")}</span>
               <input value={form.deposit} inputMode="decimal" onChange={set("deposit")} />
             </label>
             <label>
-              <span>Opción de compra (₳)</span>
+              <span>{t("f.purchase")}</span>
               <input value={form.purchase} inputMode="decimal" onChange={set("purchase")} />
             </label>
             <label className="check">
               <input type="checkbox" checked={form.indexed} onChange={set("indexed")} />
-              <span>Cuotas indexadas</span>
+              <span>{t("f.indexed")}</span>
             </label>
             <label className="wide">
-              <span>Dirección del dador (recibe el token del dador y cobra)</span>
+              <span>{t("f.lessor")}</span>
               <input value={form.lessor} onChange={set("lessor")} />
             </label>
             <button className="btn btn-primary" disabled={busy || view.kind !== "live" || view.state.config.originationsPaused}>
-              Originar leasing
+              {t("f.originate")}
             </button>
           </form>
         </details>
       )}
 
       <ul className="leases">
-        {api && leases.length === 0 && <li className="muted small">Todavía no hay leasings en este protocolo.</li>}
+        {api && leases.length === 0 && <li className="muted small">{t("l.none")}</li>}
         {leases.map((l) => {
           const d = l.datum;
           const st = leaseStatus(d, chainNow, view.kind === "live" ? view.state.config : undefined);
@@ -263,60 +269,63 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
               <div className="l-body">
                 <b>{d.legal.assetReference}</b>
                 <span>
-                  <em className={`badge b-${st.status}`}>{STATUS_LABEL[st.status]}</em> · {d.legal.jurisdiction} · {d.terms.indexed ? `indexado (base ${d.originIndex})` : "cuota fija"}
+                  <em className={`badge b-${st.status}`}>{t(STATUS_KEY[st.status])}</em> · {d.legal.jurisdiction} ·{" "}
+                  {d.terms.indexed ? t("l.indexed", { base: d.originIndex.toString() }) : t("l.fixed")}
                 </span>
-                <span className="dots" aria-label={`${d.paid} de ${d.terms.installments} cuotas pagas`}>
+                <span className="dots" aria-label={t("l.paidAria", { paid: d.paid, total: d.terms.installments })}>
                   {Array.from({ length: d.terms.installments }, (_, i) => (
                     <i key={i} className={i < d.paid ? "paid" : i < d.paid + st.overdue ? "late" : ""} />
                   ))}
                   <small>
                     {d.paid}/{d.terms.installments}
-                    {st.nextDue !== null && ` · ${st.nextDue < chainNow ? "vencida" : "próxima"} ${when(st.nextDue, chainNow)}: ${money(due, d.terms)}`}
+                    {st.nextDue !== null && ` · ${t(st.nextDue < chainNow ? "l.overdue" : "l.next")} ${when(st.nextDue, chainNow)}: ${money(due, d.terms)}`}
                   </small>
                 </span>
                 <small>
-                  Depósito {ada(deposit)} ₳ · opción de compra {money(price, d.terms)} · {isLessee && "sos el tomador"}
-                  {isLessee && isLessor && " y "}
-                  {isLessor && "tenés el token del dador"}
+                  {t("l.deposit", { ada: ada(deposit), price: money(price, d.terms) })}
+                  {(isLessee || isLessor) && " · "}
+                  {isLessee && t("l.youLessee")}
+                  {isLessee && isLessor && t("l.and")}
+                  {isLessor && t("l.youLessor")}
                   {d.defaultDeclaredAt !== null &&
                     // Recorded at the window's upper bound, so it can still be ahead.
-                    ` · default declarado${d.defaultDeclaredAt <= chainNow ? ` ${when(d.defaultDeclaredAt, chainNow)}` : ""}`}
+                    ` · ${t("l.declared")}${d.defaultDeclaredAt <= chainNow ? ` ${when(d.defaultDeclaredAt, chainNow)}` : ""}`}
                 </small>
               </div>
               <div className="l-actions">
                 {st.status !== "completed" && (
-                  <button className="btn btn-sm" disabled={busy} onClick={() => void runTx(`Pagar cuota ${d.paid + 1}`, () => api!.pay(l))}>
-                    Pagar {money(due, d.terms)}
+                  <button className="btn btn-sm" disabled={busy} onClick={() => void runTx(t("l.payTx", { n: d.paid + 1 }), () => api!.pay(l))}>
+                    {t("l.pay", { amount: money(due, d.terms) })}
                   </button>
                 )}
                 {st.status === "completed" && isLessee && (
                   <>
-                    <button className="btn btn-sm" disabled={busy} onClick={() => void runTx("Ejercer opción de compra", () => api!.purchase(l))}>
-                      Comprar {money(price, d.terms)}
+                    <button className="btn btn-sm" disabled={busy} onClick={() => void runTx(t("l.buyTx"), () => api!.purchase(l))}>
+                      {t("l.buy", { amount: money(price, d.terms) })}
                     </button>
-                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx("Devolver el bien", () => api!.returnLease(l))}>
-                      Devolver
+                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx(t("l.returnTx"), () => api!.returnLease(l))}>
+                      {t("l.return")}
                     </button>
                   </>
                 )}
                 {canDeclare && (
-                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx("Declarar default", () => api!.declareDefault(l))}>
-                    Declarar default
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx(t("l.declareTx"), () => api!.declareDefault(l))}>
+                    {t("l.declare")}
                   </button>
                 )}
                 {isLessor && st.blockedByIndex && st.status !== "active" && (
-                  <small className="muted">índice vencido: sin default hasta que se publique uno nuevo (regla de liveness)</small>
+                  <small className="muted">{t("l.stale")}</small>
                 )}
                 {isLessor && st.status === "arrears" && !st.blockedByIndex && !canDeclare && st.defaultableFrom !== null && (
-                  <small className="muted">default posible {when(st.defaultableFrom, chainNow)}</small>
+                  <small className="muted">{t("l.defaultFrom", { when: when(st.defaultableFrom, chainNow) })}</small>
                 )}
                 {canTerminate && (
-                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx("Rescindir por default", () => api!.terminate(l))}>
-                    Rescindir
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx(t("l.terminateTx"), () => api!.terminate(l))}>
+                    {t("l.terminate")}
                   </button>
                 )}
                 {isLessor && st.status === "defaulted" && !st.blockedByIndex && !canTerminate && st.terminableFrom !== null && (
-                  <small className="muted">rescisión posible {when(st.terminableFrom, chainNow)}</small>
+                  <small className="muted">{t("l.terminateFrom", { when: when(st.terminableFrom, chainNow) })}</small>
                 )}
                 {isLessor && st.status !== "completed" && (
                   <form
@@ -324,16 +333,16 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                     onSubmit={(e) => {
                       e.preventDefault();
                       const to = (payoutTo[d.leaseId] ?? "").trim();
-                      if (to) void runTx("Cambiar destinatario de cobros", () => api!.setPayout(l, to));
+                      if (to) void runTx(t("l.payoutTx"), () => api!.setPayout(l, to));
                     }}
                   >
                     <input
-                      placeholder="nuevo destinatario de cobros (addr…)"
+                      placeholder={t("l.payoutPh")}
                       value={payoutTo[d.leaseId] ?? ""}
                       onChange={(e) => setPayoutTo({ ...payoutTo, [d.leaseId]: e.target.value })}
                     />
                     <button className="btn btn-ghost btn-sm" disabled={busy}>
-                      Ceder cobros
+                      {t("l.payout")}
                     </button>
                   </form>
                 )}

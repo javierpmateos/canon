@@ -22,6 +22,7 @@ import {
 } from "@meshsdk/core";
 import { CachedFetcher, type IFetcher, type ISubmitter, type UTxO } from "@meshsdk/common";
 import { SimChain } from "./simchain";
+import { t } from "../i18n";
 
 export type Mode = "demo" | "devnet" | "wallet";
 
@@ -131,7 +132,7 @@ function realAwait(p: GetProvider) {
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
-    throw new Error("Timeout esperando confirmación");
+    throw new Error(t("err.timeout"));
   };
 }
 
@@ -178,7 +179,7 @@ export async function demoSession(): Promise<Session> {
             resolve();
           } else if (Date.now() - t0 > timeoutMs) {
             clearInterval(iv);
-            reject(new Error("Timeout esperando confirmación"));
+            reject(new Error(t("err.timeout")));
           }
         }, 200);
       }),
@@ -212,7 +213,7 @@ export async function devnetSession(): Promise<Session> {
   const provider = yaci as unknown as GetProvider;
   const tip = realTip(provider);
   if ((await tip()) === null) {
-    throw new Error("No hay devnet corriendo. En otra terminal: just -f devnet/Justfile dev");
+    throw new Error(t("err.noDevnet"));
   }
   const network = await devnetNetwork(provider);
   const wallet = new MeshWallet({
@@ -257,12 +258,12 @@ export function installedWallets(): InstalledWallet[] {
 export async function browserWalletSession(w: InstalledWallet): Promise<Session> {
   const wallet = await BrowserWallet.enable(w.id);
   const networkId = (await wallet.getNetworkId()) as 0 | 1;
-  if (networkId !== 0) throw new Error("La wallet está en mainnet. Cambiala a la testnet preprod.");
+  if (networkId !== 0) throw new Error(t("err.mainnet"));
   // Proxy de Vite → Blockfrost (o Demeter, compatible). La key no llega al navegador.
   const provider = new BlockfrostProvider(`${origin()}/api/chain`) as unknown as GetProvider;
   const tip = realTip(provider);
   if ((await tip()) === null) {
-    throw new Error("No responde el proveedor. Poné BLOCKFROST_PROJECT_ID (de preprod) en app/.env y reiniciá `just frontend`.");
+    throw new Error(t("err.provider"));
   }
   const network: NetworkInput = "preprod";
   return {

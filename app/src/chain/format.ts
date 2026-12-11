@@ -1,5 +1,7 @@
 // Utilidades de formato. Sin dependencias de Mesh: se puede usar en cualquier lado.
 
+import { getLang, t } from "../i18n";
+
 export const LOVELACE = 1_000_000n;
 
 export function ada(lovelace: bigint | string | number, digits = 2): string {
@@ -8,8 +10,10 @@ export function ada(lovelace: bigint | string | number, digits = 2): string {
   const abs = neg ? -l : l;
   const whole = abs / LOVELACE;
   const frac = (abs % LOVELACE).toString().padStart(6, "0").slice(0, digits);
-  const wholeStr = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${neg ? "−" : ""}${wholeStr}${digits > 0 ? "," + frac : ""}`;
+  // English groups with "," and uses "." for decimals; Spanish and Portuguese the reverse.
+  const [group, decimal] = getLang() === "en" ? [",", "."] : [".", ","];
+  const wholeStr = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  return `${neg ? "−" : ""}${wholeStr}${digits > 0 ? decimal + frac : ""}`;
 }
 
 export const toLovelace = (adaAmount: string): bigint => {
@@ -56,10 +60,10 @@ export function hashFloats(hex: string, count: number): number[] {
   return out;
 }
 
-export const timeAgo = (t: number) => {
-  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (s < 5) return "recién";
-  if (s < 60) return `hace ${s}s`;
+export const timeAgo = (at: number) => {
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (s < 5) return t("time.now");
+  if (s < 60) return t("time.agoS", { n: s });
   const m = Math.round(s / 60);
-  return m < 60 ? `hace ${m} min` : `hace ${Math.round(m / 60)} h`;
+  return m < 60 ? t("time.agoM", { n: m }) : t("time.agoH", { n: Math.round(m / 60) });
 };

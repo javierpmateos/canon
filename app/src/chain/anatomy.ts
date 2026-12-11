@@ -5,6 +5,7 @@
 import type { IFetcher, UTxO } from "@meshsdk/common";
 import { Address, CredentialType, deserializeTx, resolveTxHash } from "@meshsdk/core-cst";
 import { ada, hexToUtf8 } from "./format";
+import { t } from "../i18n";
 
 export type TokenAmount = { policy: string; name: string; label: string; qty: bigint };
 
@@ -25,7 +26,7 @@ export type AnatomyInput = {
   resolved?: { address: string; isScript: boolean; lovelace: bigint; tokens: TokenAmount[] };
 };
 
-export type ScriptRun = { purpose: "gasto" | "acuñación" | "certificado" | "retiro" | "voto" | "propuesta"; index: number; mem: bigint; steps: bigint };
+export type ScriptRun = { purpose: "spend" | "mint" | "cert" | "reward" | "vote" | "propose"; index: number; mem: bigint; steps: bigint };
 
 export type Anatomy = {
   hash: string;
@@ -47,10 +48,10 @@ export type Anatomy = {
  * binary names are shortened so they never break the layout.
  */
 export function tokenLabel(name: string): string {
-  if (!name) return "(sin nombre)";
+  if (!name) return t("tok.noname");
   if (name.length === 58 && (name.startsWith("00") || name.startsWith("01"))) {
     const id = name.slice(2);
-    return `${name.startsWith("00") ? "dador" : "estado"} ${id.slice(0, 6)}…${id.slice(-4)}`;
+    return `${t(name.startsWith("00") ? "tok.lessor" : "tok.state")} ${id.slice(0, 6)}…${id.slice(-4)}`;
   }
   const text = hexToUtf8(name);
   // eslint-disable-next-line no-control-regex
@@ -59,7 +60,7 @@ export function tokenLabel(name: string): string {
   return name.length > 16 ? `${name.slice(0, 8)}…${name.slice(-4)}` : name;
 }
 
-const PURPOSES: ScriptRun["purpose"][] = ["gasto", "acuñación", "certificado", "retiro", "voto", "propuesta"];
+const PURPOSES: ScriptRun["purpose"][] = ["spend", "mint", "cert", "reward", "vote", "propose"];
 
 function tokensFromMap(map: Map<string, bigint> | undefined): TokenAmount[] {
   if (!map) return [];
@@ -137,7 +138,7 @@ export async function decodeTx(txHex: string, fetcher?: IFetcher, known: UTxO[] 
   });
 
   const scripts: ScriptRun[] = (tx.witnessSet().redeemers()?.values() ?? []).map((r) => ({
-    purpose: PURPOSES[r.tag()] ?? "gasto",
+    purpose: PURPOSES[r.tag()] ?? "spend",
     index: Number(r.index()),
     mem: r.exUnits().mem(),
     steps: r.exUnits().steps(),
@@ -158,12 +159,11 @@ export async function decodeTx(txHex: string, fetcher?: IFetcher, known: UTxO[] 
   };
 }
 
-/** Resumen en castellano de lo que hace la tx, desde el punto de vista de `me`. */
+/** What the transaction does, in the interface language, from `me`'s side. */
 export function explain(a: Anatomy, me?: string): string[] {
   const lines: string[] = [];
   for (const m of a.mint) {
-    if (m.qty > 0n) lines.push(`Se acuña${m.qty > 1n ? "n" : ""} ${m.qty} token${m.qty > 1n ? "s" : ""} «${m.label}».`);
-    else lines.push(`Se quema${-m.qty > 1n ? "n" : ""} ${-m.qty} token${-m.qty > 1n ? "s" : ""} «${m.label}».`);
+    lines.push(t(m.qty > 0n ? "ex.mint" : "ex.burn", { n: m.qty > 0n ? m.qty : -m.qty, label: m.label }));
   }
   // A script UTxO spent and recreated at the same address is a state update
   // (the contract continues), not funds being released.
@@ -178,26 +178,28 @@ export function explain(a: Anatomy, me?: string): string[] {
       const same = o.lovelace === i.resolved!.lovelace && o.tokens.length === i.resolved!.tokens.length;
       lines.push(
         same
-          ? `El contrato sigue con el mismo valor (${ada(o.lovelace)} ₳${o.tokens.length ? " y su token" : ""}) y datos actualizados.`
-          : `El contrato pasa de ${ada(i.resolved!.lovelace)} ₳ a ${ada(o.lovelace)} ₳ y actualiza sus datos.`,
+          ? t("ex.same", { ada: ada(o.lovelace), tok: o.tokens.length ? t("ex.sameTok") : "" })
+          : t("ex.changed", { from: ada(i.resolved!.lovelace), to: ada(o.lovelace) }),
       );
     } else {
-      lines.push(`Se liberan ${ada(i.resolved!.lovelace)} ₳ de un contrato${i.resolved!.tokens.length ? " (con su token)" : ""}.`);
+      lines.push(t("ex.release", { ada: ada(i.resolved!.lovelace), tok: i.resolved!.tokens.length ? t("ex.releaseTok") : "" }));
     }
   }
   scriptOuts.forEach((o, n) => {
     if (continuing.has(n)) return;
     lines.push(
-      `Se bloquean ${ada(o.lovelace)} ₳${o.tokens.length ? ` + ${o.tokens.length} token(s)` : ""} en un contrato${o.datum ? " con datos adjuntos (datum)" : ""}.`,
+      t("ex.lock", {
+        ada: ada(o.lovelace),
+        tok: o.tokens.length ? t("ex.lockTok", { n: o.tokens.length }) : "",
+        datum: o.datum ? t("ex.lockDatum") : "",
+      }),
     );
   });
-  if (a.scripts.length) {
-    lines.push(`El contrato se ejecuta ${a.scripts.length} ${a.scripts.length === 1 ? "vez" : "veces"} antes de aceptar la transacción.`);
-  }
+  if (a.scripts.length) lines.push(t("ex.runs", { n: a.scripts.length }));
   if (me) {
     const back = a.outputs.filter((o) => o.address === me).reduce((s, o) => s + o.lovelace, 0n);
-    if (back > 0n) lines.push(`Te vuelven ${ada(back)} ₳ a tu billetera (cambio).`);
+    if (back > 0n) lines.push(t("ex.back", { ada: ada(back) }));
   }
-  lines.push(`Comisión de red: ${ada(a.fee, 4)} ₳.`);
+  lines.push(t("ex.fee", { fee: ada(a.fee, 4) }));
   return lines;
 }
