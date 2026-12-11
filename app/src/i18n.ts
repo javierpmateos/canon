@@ -33,6 +33,7 @@ const en = {
   "wallet.kicker": "Public testnet · preprod",
   "wallet.title": "Your wallet",
   "wallet.none": "No wallet found. Install Lace or Eternl and set it to preprod.",
+  "static.local": "Needs the local server: clone the repo and run just frontend.",
 
   "net.demo": "Simulated",
   "net.devnet": "Yaci devnet",
@@ -216,6 +217,7 @@ const es: Record<Key, string> = {
   "wallet.kicker": "Testnet pública · preprod",
   "wallet.title": "Tu billetera",
   "wallet.none": "No detecto billeteras. Instalá Lace o Eternl y configurala en preprod.",
+  "static.local": "Necesita el servidor local: cloná el repo y corré just frontend.",
   "net.demo": "Simulada",
   "net.devnet": "Yaci devnet",
   "net.wallet": "Preprod",
@@ -389,6 +391,7 @@ const pt: Record<Key, string> = {
   "wallet.kicker": "Testnet pública · preprod",
   "wallet.title": "Sua carteira",
   "wallet.none": "Nenhuma carteira encontrada. Instale Lace ou Eternl e configure em preprod.",
+  "static.local": "Precisa do servidor local: clone o repositório e rode just frontend.",
   "net.demo": "Simulada",
   "net.devnet": "Yaci devnet",
   "net.wallet": "Preprod",

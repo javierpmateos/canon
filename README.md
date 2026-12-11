@@ -18,6 +18,9 @@ saves the most.
 
 Built solo for the Cardano DevX Hackathon (December 2026).
 
+**Try it in the browser, nothing to install:** [javierpmateos.github.io/canon](https://javierpmateos.github.io/canon/)
+(demo mode: a simulated chain running the real validator; English, Spanish and Portuguese).
+
 ## Team
 
 - **Javier Mateos** ([@javierpmateos](https://github.com/javierpmateos)), Mar del Plata, Argentina. Author of ERC-8348 (Financial Lease) for Ethereum.
@@ -65,7 +68,8 @@ just frontend    # web app on http://localhost:5173 (see below)
 
 **Frontend.** `just frontend` creates `app/.env` from `app/.env.example`.
 Three modes:
-- **Demo**: a simulated chain in the browser running the real validator. No keys needed.
+- **Demo**: a simulated chain in the browser running the real validator. No keys needed. Also
+  published on [GitHub Pages](https://javierpmateos.github.io/canon/) by `.github/workflows/pages.yml`.
 - **Devnet**: needs a running Yaci devnet.
 - **Wallet (preprod)**: a CIP-30 wallet (Eternl, Lace…) against the deployed contracts. Put a preprod provider key in `app/.env`, either Demeter's Blockfrost-compatible port (recommended by the organizers) or Blockfrost:
 

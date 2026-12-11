@@ -6,6 +6,9 @@ import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
 import { BrandMark } from "./Glyph";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 
+/** Sitio estático (GitHub Pages): sin servidor de Vite no hay proxies, solo funciona la demo. */
+const STATIC = import.meta.env.VITE_STATIC === "1";
+
 export function Connect({
   theme,
   busy,
@@ -39,16 +42,18 @@ export function Connect({
           <span className="cc-body">{t("demo.body")}</span>
           <span className="cc-go">{busy === "demo" ? t("demo.busy") : t("go.enter")}</span>
         </button>
-        <button className="connect-card" onClick={() => onPick("devnet")} disabled={!!busy}>
+        <button className="connect-card" onClick={() => onPick("devnet")} disabled={!!busy || STATIC}>
           <span className="cc-kicker">{t("devnet.kicker")}</span>
           <span className="cc-title">{t("devnet.title")}</span>
           <span className="cc-body">{t("devnet.body")}</span>
-          <span className="cc-go">{busy === "devnet" ? t("devnet.busy") : t("go.connect")}</span>
+          <span className="cc-go">{STATIC ? t("static.local") : busy === "devnet" ? t("devnet.busy") : t("go.connect")}</span>
         </button>
         <div className="connect-card is-list">
           <span className="cc-kicker">{t("wallet.kicker")}</span>
           <span className="cc-title">{t("wallet.title")}</span>
-          {wallets.length === 0 ? (
+          {STATIC ? (
+            <span className="cc-body">{t("static.local")}</span>
+          ) : wallets.length === 0 ? (
             <span className="cc-body">{t("wallet.none")}</span>
           ) : (
             <ul className="cc-wallets">

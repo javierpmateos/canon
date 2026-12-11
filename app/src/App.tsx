@@ -192,7 +192,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <img className="brand-mark" src="/canon-mark.png" width={48} height={48} alt="" />
+          <img className="brand-mark" src={`${import.meta.env.BASE_URL}canon-mark.png`} width={48} height={48} alt="" />
           <div>
             <h1>{APP_NAME}</h1>
             <p className="tagline">{t("app.tagline")}</p>

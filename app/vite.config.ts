@@ -22,6 +22,8 @@ export default defineConfig(({ mode }) => {
     : { target: `https://${demeterKey || "falta-BLOCKFROST_PROJECT_ID"}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`, headers: {} };
 
   return {
+    // Ruta base: "/" en local; "/canon/" en GitHub Pages (VITE_BASE, ver .github/workflows/pages.yml).
+    base: env.VITE_BASE || "/",
     plugins: [
       react(),
       nodePolyfills({ include: ["buffer", "crypto", "stream", "util"], globals: { Buffer: true } }),
