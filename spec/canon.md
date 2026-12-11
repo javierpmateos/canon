@@ -101,7 +101,7 @@ expected datum.
 
 | Redeemer | Who | Rule |
 |---|---|---|
-| `Pay` | anyone | Pays installment `paid + 1` (indexed if needed) to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
+| `Pay` | anyone | At any time (installments may be paid ahead, one at a time, at the index of the day). Pays installment `paid + 1` (indexed if needed) to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
 | `Purchase` | lessee | All installments paid; pays the (indexed) purchase price to `payout`, tagged; burns the state token. The lessee takes the deposit. |
 | `Return` | lessee | All installments paid; burns the state token. |
 | `DeclareDefault` | lessor | No default yet; **now** > due date of the first unpaid installment + grace; index liveness (below). Records `default_declared_at = deadline`, so it cannot be back-dated. |
@@ -159,5 +159,5 @@ PR #2140), here enforced on chain from the Settings' last two observations.
 - Settings keep only two observations. A history the rule cannot see counts
   as not fresh (fail-closed): after launch, indexed leases cannot be defaulted
   until `G` has passed, unless the launch attests an earlier observation.
-- Not implemented: late fees, early payoff, mutual termination, partial
-  payments. Release of the physical asset is off chain (the legal contract).
+- Not implemented: late fees, early payoff (settling the rest at a
+  discount), mutual termination, partial payments. Release of the physical asset is off chain (the legal contract).

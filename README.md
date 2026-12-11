@@ -105,6 +105,13 @@ DEMETER_API_KEY=blockfrostXXXXXXXX      # or BLOCKFROST_PROJECT_ID=preprodXXXXXX
 
 The key stays on your machine: the dev server proxies chain queries, and the browser never sees it.
 
+In every mode, each lease card shows the transaction's anatomy before you sign
+and an **investor view**: what the lessor token still collects and, for a
+price you enter, its annualized return (real, for indexed leases). A new lease
+can carry the SHA-256 of the signed agreement, computed in the browser; the
+file is never uploaded. Without a file the demo hashes the form's fields,
+which identifies the terms but not a signed contract.
+
 **Deploy to preprod** (needs `DEMETER_API_KEY` and a funded `MNEMONIC` in `off-chain/.env.local`, and `CARDANO_NETWORK=preprod` in `.env`):
 
 ```bash
@@ -215,6 +222,20 @@ during the hackathon.
   is a new implementation for eUTxO.
 
 AI assistants were used during development.
+
+## Next steps
+
+- **Two-party origination**, with the lessor signing as well (see *Accepted by
+  design* in [`SECURITY.md`](SECURITY.md)), and an external audit before mainnet.
+- **The index from a verifiable feed** (a Cardano oracle such as Orcfax
+  reading the official UVA and CER series), with a multisig publisher and a
+  cap on each change.
+- **The lessor token as a regulated asset**: an atomic assignment that moves
+  the token and the payout together, and transfer rules (CIP-113 programmable
+  tokens) for portfolios sold under the CNV's tokenization regime.
+- **A CIP** for on-chain financial leases, following ERC-8348.
+- **Agents**: `Pay` is open to anyone, so a servicing agent can pay
+  installments on schedule from a treasury.
 
 ## License
 

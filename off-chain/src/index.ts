@@ -11,3 +11,4 @@ export * from "./contract.js";
 export * from "./settings.js";
 export * from "./canon.js";
 export * from "./canon-settings.js";
+export * from "./yield.js";

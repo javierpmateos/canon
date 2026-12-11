@@ -1060,3 +1060,10 @@ input:focus {
 .lang-switch { display: inline-flex; gap: 2px; margin-left: auto; margin-right: 1rem; border: 1px solid var(--line, currentColor); border-radius: 999px; padding: 2px; }
 .lang-switch button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; padding: 0.25rem 0.6rem; border-radius: 999px; cursor: pointer; }
 .lang-switch button.on { background: var(--accent); color: var(--on-accent, #04342C); }
+
+/* Investor view in a lease card */
+.investor { margin-top: 0.3rem; }
+.investor summary { cursor: pointer; font-size: 0.85rem; color: var(--accent); }
+.investor > small { display: block; margin-top: 0.25rem; }
+.inv-price { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.35rem; font-size: 0.85rem; }
+.inv-price input { width: 8rem; }

@@ -205,6 +205,11 @@ export class CanonSettings {
   async propose(config: CanonConfig, now?: number): Promise<{ built: BuiltTx; applyAfter: number }> {
     if (config.index <= 0n) throw new Error("The index must be > 0");
     const validFrom = now ?? (await chainTime(this.input.provider));
+    // The liveness rules trust these times: refuse an observation from the
+    // future (beyond a minute of clock skew) or one older than the previous.
+    if (config.indexObservedAt > validFrom + 60_000) throw new Error("The index observation is in the future");
+    if (config.indexPreviousObservedAt > config.indexObservedAt)
+      throw new Error("The index observation is older than the previous one");
     const { utxo, datum } = await this.fetch();
     const timing = { validFrom, applyDelay: this.input.deployment.applyDelay, ttlMs: PROPOSE_TTL_MS };
     const parts = proposeParts({

@@ -163,8 +163,10 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
   const gate = terms.indexed && config ? indexGate(config, terms.indexTolerance) : null;
   const gated = (t: number) => (gate ? Math.max(t, firstSlotFrom(gate.from)) : t);
   const blockedByIndex = terms.indexed && !!config && (gate === null || now > gate.until);
-  let overdue = 0;
-  for (let k = d.paid + 1; k <= terms.installments && dueAt(terms, k) < now; k++) overdue++;
+  // Installments due strictly before `now`, by formula: a lease's datum is
+  // chosen by whoever originates it, so its size cannot drive a loop here.
+  const dueSoFar = now > terms.firstDue ? Math.min(terms.installments, Math.ceil((now - terms.firstDue) / terms.period)) : 0;
+  const overdue = Math.max(0, dueSoFar - d.paid);
   const nextDue = dueAt(terms, d.paid + 1);
   return {
     status: d.defaultDeclaredAt !== null ? "defaulted" : overdue > 0 ? "arrears" : "active",

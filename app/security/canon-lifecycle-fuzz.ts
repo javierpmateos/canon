@@ -337,9 +337,9 @@ async function run(r: number) {
       const value = BigInt(int(60_000, 200_000));
       // Usually fresh; sometimes exactly one tolerance after the last observation (rule B's edge).
       const observedAt =
-        rnd() < 0.25
+        rnd() < 0.25 && m.observed + m.terms.indexTolerance <= T
           ? m.observed + m.terms.indexTolerance
-          : Math.max(m.observed + SEC, T - int(0, Math.floor(m.terms.indexTolerance / 3 / SEC)) * SEC);
+          : Math.min(T, Math.max(m.observed + SEC, T - int(0, Math.floor(m.terms.indexTolerance / 3 / SEC)) * SEC));
       const current = (await settings.read()).config;
       let applyAfter = T;
       const p = await attempt(async () => {

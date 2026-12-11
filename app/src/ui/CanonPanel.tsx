@@ -9,12 +9,13 @@ import { useEffect, useState } from "react";
 import type { UTxO } from "@meshsdk/common";
 import { indexedAmount, type Lease, leaseStatus, type LeaseTerms } from "@offchain/canon";
 import { initialConfig } from "@offchain/canon-settings";
+import { annualizedIrr, remainingFlows, totalOf } from "@offchain/yield";
 import { ada, short, toLovelace } from "../chain/format";
 import type { Session } from "../chain/session";
 import { buildLaunch, canonApi, type CanonView, keyHashOf } from "../contract/canon";
 import { Glyph } from "./Glyph";
 import type { ThemeId } from "../themes";
-import { t, useLang } from "../i18n";
+import { getLang, t, useLang } from "../i18n";
 
 type RunTx = (
   title: string,
@@ -52,6 +53,57 @@ function when(ms: number, now: number): string {
 
 const money = (amount: bigint, t: LeaseTerms) =>
   t.currency.policyId === "" ? `${ada(amount)} ₳` : `${amount.toString()} ${short(t.currency.assetName, 6, 2)}`;
+
+const MAX_DOTS = 36;
+/** A rate as a percentage with one decimal, in the app's number format. */
+const percent = (rate: number) =>
+  (rate * 100).toLocaleString(getLang() === "en" ? "en-US" : getLang() === "pt" ? "pt-BR" : "es-AR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+const DAY_MS = 86_400_000;
+
+/**
+ * What the lessor token is worth to an investor: the flows it still collects
+ * and, for a given price, their annualized return. Computed here, nothing on
+ * chain. Indexed leases are valued at today's index (a real return).
+ */
+function Investor({ lease, index, now, price, setPrice }: {
+  lease: Lease; index: bigint; now: number; price: string; setPrice: (v: string) => void;
+}) {
+  const d = lease.datum;
+  const flows = remainingFlows(d, index);
+  if (!flows || flows.length === 0) return null;
+  const total = totalOf(flows);
+  const last = flows[flows.length - 1]!.at;
+  const left = d.terms.installments - d.paid;
+  const lovelace = /^\d+(\.\d{0,6})?$/.test(price.trim()) ? toLovelace(price.trim()) : 0n;
+  const rate = d.terms.period >= DAY_MS && d.terms.currency.policyId === "" ? annualizedIrr(flows, lovelace, now) : null;
+  return (
+    <details className="investor">
+      <summary>{t("inv.title")}</summary>
+      <small>
+        {t("inv.flows", { n: left, total: money(total, d.terms), when: when(last, now) })}
+        {d.terms.indexed && ` ${t("inv.atToday")}`}
+      </small>
+      {d.terms.period < DAY_MS ? (
+        <small className="muted">{t("inv.short")}</small>
+      ) : d.terms.currency.policyId !== "" ? null : (
+        <label className="inv-price">
+          <span>{t("inv.price")}</span>
+          <input inputMode="decimal" placeholder="₳" value={price} onChange={(e) => setPrice(e.target.value)} />
+          {rate !== null && (
+            <b>
+              {t("inv.irr", { rate: percent(rate) })}
+              {d.terms.indexed && ` ${t("inv.real")}`}
+            </b>
+          )}
+        </label>
+      )}
+      <small className="muted">{t("inv.assumes")}</small>
+    </details>
+  );
+}
 
 export function CanonPanel({ session, theme, view, leases, utxos, chainSync, busy, runTx }: Props) {
   useLang();
@@ -153,6 +205,13 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
     indexed: true,
     lessor: session.address,
   });
+  // The signed agreement, hashed here in the browser (the file never leaves it).
+  const [agreementFile, setAgreementFile] = useState<{ name: string; hash: string } | null>(null);
+  const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  const pickAgreement = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setAgreementFile(file ? { name: file.name, hash: hex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) } : null);
+  };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
@@ -174,9 +233,11 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
       indexTolerance: demoTimes ? 600_000 : 30 * 86_400_000,
       terminationDelay: demoTimes ? 60_000 : 30 * 86_400_000,
     };
-    const agreement = new TextEncoder().encode(`${form.asset}|${form.jurisdiction}|${form.installments}x${form.installment}`);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", agreement));
-    const agreementHash = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+    // With no agreement file (a demo), the hash covers the form's fields only:
+    // it then identifies the terms, not a signed contract.
+    const agreementHash =
+      agreementFile?.hash ??
+      hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${form.asset}|${form.jurisdiction}|${form.installments}x${form.installment}`)));
     return api!.originate({
       terms,
       legal: { agreementHash, jurisdiction: form.jurisdiction.toUpperCase().slice(0, 2), assetReference: form.asset.slice(0, 64) },
@@ -189,6 +250,7 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
   const holds = (unit: string) => utxos.some((u) => u.output.amount.some((a) => a.unit === unit));
   const index = view.kind === "live" ? view.state.config.index : 0n;
   const [payoutTo, setPayoutTo] = useState<Record<string, string>>({});
+  const [tokenPrice, setTokenPrice] = useState<Record<string, string>>({});
 
   return (
     <div className="canon">
@@ -241,6 +303,13 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
               <span>{t("f.indexed")}</span>
             </label>
             <label className="wide">
+              <span>{t("f.agreement")}</span>
+              <input type="file" accept=".pdf,application/pdf" onChange={(e) => void pickAgreement(e)} />
+              <small className="muted">
+                {agreementFile ? t("f.agreementHash", { name: agreementFile.name, hash: short(agreementFile.hash, 8, 6) }) : t("f.agreementNone")}
+              </small>
+            </label>
+            <label className="wide">
               <span>{t("f.lessor")}</span>
               <input value={form.lessor} onChange={set("lessor")} />
             </label>
@@ -273,9 +342,11 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                   {d.terms.indexed ? t("l.indexed", { base: d.originIndex.toString() }) : t("l.fixed")}
                 </span>
                 <span className="dots" aria-label={t("l.paidAria", { paid: d.paid, total: d.terms.installments })}>
-                  {Array.from({ length: d.terms.installments }, (_, i) => (
+                  {/* At most 36 dots: the lease's size is its originator's choice. */}
+                  {Array.from({ length: Math.min(d.terms.installments, MAX_DOTS) }, (_, i) => (
                     <i key={i} className={i < d.paid ? "paid" : i < d.paid + st.overdue ? "late" : ""} />
                   ))}
+                  {d.terms.installments > MAX_DOTS && "…"}
                   <small>
                     {d.paid}/{d.terms.installments}
                     {st.nextDue !== null && ` · ${t(st.nextDue < chainNow ? "l.overdue" : "l.next")} ${when(st.nextDue, chainNow)}: ${money(due, d.terms)}`}
@@ -291,6 +362,8 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                     // Recorded at the window's upper bound, so it can still be ahead.
                     ` · ${t("l.declared")}${d.defaultDeclaredAt <= chainNow ? ` ${when(d.defaultDeclaredAt, chainNow)}` : ""}`}
                 </small>
+                <Investor lease={l} index={index} now={chainNow} price={tokenPrice[d.leaseId] ?? ""}
+                  setPrice={(v) => setTokenPrice({ ...tokenPrice, [d.leaseId]: v })} />
               </div>
               <div className="l-actions">
                 {st.status !== "completed" && (

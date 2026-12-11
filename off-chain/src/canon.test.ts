@@ -90,6 +90,20 @@ describe("status", () => {
     expect(leaseStatus(datum(1, 1_600), 3_000)).toMatchObject({ status: "defaulted", terminableFrom: 4_000 });
     expect(leaseStatus(datum(3), 9_000).status).toBe("completed");
   });
+  it("counts overdue installments by formula, matching the schedule at every edge", () => {
+    for (let now = 0; now <= 4_500; now += 250)
+      for (let paid = 0; paid <= 3; paid++) {
+        let loop = 0;
+        for (let k = paid + 1; k <= 3 && dueAt(terms(false), k) < now; k++) loop++;
+        if (paid < 3) expect(leaseStatus(datum(paid), now).overdue).toBe(loop);
+      }
+  });
+  it("stays instant on a lease with a billion installments (its size is the originator's choice)", () => {
+    const huge = { ...datum(0), terms: { ...terms(false), installments: 1_000_000_000, period: 1 } };
+    const t0 = Date.now();
+    expect(leaseStatus(huge, 1_000_000_000).overdue).toBe(999_999_000);
+    expect(Date.now() - t0).toBeLessThan(50);
+  });
 });
 
 describe("index liveness gate (mirrors the Aiken boundary tests)", () => {

@@ -30,7 +30,7 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 | Check | Result |
 |---|---|
 | Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 from the independent review + 15 property-based, all pass |
-| Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 88 tampered payments: the validator agreed with the model on every one |
+| Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 86 tampered payments: the validator agreed with the model on every one |
 | Mutation testing, `canon.ak` + `logic.ak` | 180 mutants: 132 killed, 45 do not compile, **3 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
@@ -150,6 +150,31 @@ Each one now has a test, and the mutant it let through is now killed.
   invalidates a payment built against the old lease UTxO; the payer rebuilds
   it. Repeating this to stall a cure only costs fees, so it is an operational
   risk for a hostile lessor rather than a theft. Not prevented on chain.
+- **Origination is the lessee's transaction, so the lessor checks it before
+  delivering the asset.** The lessor does not sign it: the validator fixes the
+  token names, the state token's place and a payable payout, but not where the
+  lessor token goes, nor the deposit or the terms. Before handing over the
+  asset, the lessor confirms on chain that the lessor token is in its wallet
+  and that the terms, deposit, currency and payout are the agreed ones. A
+  two-party origination (the lessor signing too) is a next step.
+- **Each closing pays the deposit to the one party that can sign it.**
+  `Purchase` and `Return` need the lessee's signature and the deposit is the
+  lessee's; `Terminate` needs the lessor's and the deposit is the lessor's.
+  The validator does not choose the signer's change address: the owner of the
+  value routes it. The lease value cannot change while the lease is open.
+- **Installments may be paid ahead, one at a time, at the index of the day
+  they are paid**, with no discount (there is no early payoff). Indexed
+  installments are amounts in index units, so paying one early delivers the
+  same real value sooner: it does not shift inflation onto the lessor.
+- **While the index is late, payments and the purchase price use the last
+  published value** (fail-safe). Defaults wait; whichever side the stale value
+  favours, the gap is bounded by the lease's tolerance.
+- **Leases are permissionless to originate, so their size is the originator's
+  choice.** The off-chain code never loops over a lease's installments (the
+  overdue count is a formula) and the app draws at most 36 of them.
+- **The off-chain publisher refuses index observations from the future or
+  older than the previous one** (`CanonSettings.propose`). The validator itself
+  trusts the admin's times.
 
 ## Limits
 
@@ -180,11 +205,25 @@ Each one now has a test, and the mutant it let through is now killed.
 - [x] **Reference scripts on script outputs.** Rejected on the lease output. *(`attack_originate_with_reference_script`, `attack_pay_attaches_reference_script`)*
 - [x] **Mutation score 100%**, or every surviving mutant explained (below).
 
+## Versions
+
+`contracts-library-aiken` v0.1.0 and `@contracts-library/meshjs` 0.2.0 are the
+pair the `cardano-init` scaffold pinned in the first commit, although the
+library publishes each npm release with the Aiken library of the same version.
+Canon reads the Settings datum through the Aiken library and the deployed
+Settings comes from the npm package: the devnet test and the preprod
+deployment read the same datum, so this pair works today. Aligning both on one
+release, then rebuilding and redeploying, is a step before mainnet.
+
+The first preprod deployment of Canon (policy `12eb92f7…beec`) is superseded
+by the fixed validator; its demo lease stays there and is not migrated.
+
 ## Template validators (pre-existing work)
 
 Before the hackathon I ran the same suite on the cardano-init template's gift
 card and on contracts-library vesting (commit `f8de938`). These findings are
-about those components, not Canon.
+about those components, not Canon. The gift card is the template's example: it
+is built and tested with the project but not deployed, and Canon does not use it.
 
 Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, contracts-library-aiken 0.1.0, `@contracts-library/meshjs` 0.2.0, Mesh 2.0.1. December 2026.
 
