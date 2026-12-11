@@ -79,6 +79,11 @@ code,
   align-items: center;
   gap: 0.75rem;
 }
+.brand-mark {
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
 .brand h1 {
   margin: 0;
   font-family: var(--font-display);
@@ -500,7 +505,9 @@ input:focus {
 
 .anatomy {
   display: grid;
-  grid-template-columns: 1fr minmax(120px, 0.8fr) 1fr;
+  /* minmax(0, …): columns may shrink below their content instead of
+     pushing the outputs past the panel edge. */
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.8fr) minmax(0, 1fr);
   gap: 0.6rem;
   align-items: stretch;
 }
@@ -558,9 +565,10 @@ input:focus {
 .an-amt {
   font-size: 0.72rem;
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.an-col {
+  min-width: 0;
 }
 .an-note {
   font-size: 0.7rem;

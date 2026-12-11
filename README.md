@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/canon-banner.jpg" alt="Canon: financial lease tokenization" width="560"></p>
+
 # Canon
 
 **Financial leases on Cardano, fixed or indexed to inflation.**

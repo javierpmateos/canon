@@ -165,21 +165,32 @@ export function explain(a: Anatomy, me?: string): string[] {
     if (m.qty > 0n) lines.push(`Se acuña${m.qty > 1n ? "n" : ""} ${m.qty} token${m.qty > 1n ? "s" : ""} «${m.label}».`);
     else lines.push(`Se quema${-m.qty > 1n ? "n" : ""} ${-m.qty} token${-m.qty > 1n ? "s" : ""} «${m.label}».`);
   }
-  const scriptInAddrs = new Set(a.inputs.filter((i) => i.resolved?.isScript).map((i) => i.resolved!.address));
-  const toScripts = a.outputs.filter((o) => o.isScript);
-  for (const o of toScripts) {
-    if (scriptInAddrs.has(o.address)) {
-      lines.push(`Siguen bloqueados ${ada(o.lovelace)} ₳ en el mismo contrato (el resto todavía no se liberó).`);
-      continue;
+  // A script UTxO spent and recreated at the same address is a state update
+  // (the contract continues), not funds being released.
+  const scriptIns = a.inputs.filter((i) => i.resolved?.isScript);
+  const scriptOuts = a.outputs.filter((o) => o.isScript);
+  const continuing = new Set<number>();
+  for (const i of scriptIns) {
+    const k = scriptOuts.findIndex((o, n) => !continuing.has(n) && o.address === i.resolved!.address);
+    if (k >= 0) {
+      continuing.add(k);
+      const o = scriptOuts[k];
+      const same = o.lovelace === i.resolved!.lovelace && o.tokens.length === i.resolved!.tokens.length;
+      lines.push(
+        same
+          ? `El contrato sigue con el mismo valor (${ada(o.lovelace)} ₳${o.tokens.length ? " y su token" : ""}) y datos actualizados.`
+          : `El contrato pasa de ${ada(i.resolved!.lovelace)} ₳ a ${ada(o.lovelace)} ₳ y actualiza sus datos.`,
+      );
+    } else {
+      lines.push(`Se liberan ${ada(i.resolved!.lovelace)} ₳ de un contrato${i.resolved!.tokens.length ? " (con su token)" : ""}.`);
     }
+  }
+  scriptOuts.forEach((o, n) => {
+    if (continuing.has(n)) return;
     lines.push(
       `Se bloquean ${ada(o.lovelace)} ₳${o.tokens.length ? ` + ${o.tokens.length} token(s)` : ""} en un contrato${o.datum ? " con datos adjuntos (datum)" : ""}.`,
     );
-  }
-  const fromScripts = a.inputs.filter((i) => i.resolved?.isScript);
-  for (const i of fromScripts) {
-    lines.push(`Se liberan ${ada(i.resolved!.lovelace)} ₳ de un contrato${i.resolved!.tokens.length ? " (con su token)" : ""}.`);
-  }
+  });
   if (a.scripts.length) {
     lines.push(`El contrato se ejecuta ${a.scripts.length} ${a.scripts.length === 1 ? "vez" : "veces"} antes de aceptar la transacción.`);
   }

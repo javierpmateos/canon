@@ -7,7 +7,7 @@ import type { Lease } from "@offchain/canon";
 import { canonApi, canonView, type CanonView } from "./contract/canon";
 import { DESIGN_MODE, THEMES, initialTheme, type ThemeId } from "./themes";
 import { TxPanel, type Flow } from "./ui/Anatomy";
-import { BrandMark, Glyph } from "./ui/Glyph";
+import { Glyph } from "./ui/Glyph";
 import { Connect, SlotClock, ThemeSwitcher } from "./ui/Chrome";
 import { CanonPanel } from "./ui/CanonPanel";
 
@@ -188,7 +188,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <BrandMark theme={theme} />
+          <img className="brand-mark" src="/canon-mark.png" width={48} height={48} alt="" />
           <div>
             <h1>{APP.name}</h1>
             <p className="tagline">{APP.tagline}</p>

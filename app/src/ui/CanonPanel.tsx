@@ -278,7 +278,9 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                   Depósito {ada(deposit)} ₳ · opción de compra {money(price, d.terms)} · {isLessee && "sos el tomador"}
                   {isLessee && isLessor && " y "}
                   {isLessor && "tenés el token del dador"}
-                  {d.defaultDeclaredAt !== null && ` · default declarado ${when(d.defaultDeclaredAt, chainNow)}`}
+                  {d.defaultDeclaredAt !== null &&
+                    // Recorded at the window's upper bound, so it can still be ahead.
+                    ` · default declarado${d.defaultDeclaredAt <= chainNow ? ` ${when(d.defaultDeclaredAt, chainNow)}` : ""}`}
                 </small>
               </div>
               <div className="l-actions">
