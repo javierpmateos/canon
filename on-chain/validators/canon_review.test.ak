@@ -23,11 +23,17 @@ use cardano/address.{
   with_delegation_key,
 }
 use cardano/assets.{add, from_lovelace}
+use aiken/collection/list
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, placeholder,
 }
 
-fn spend_at(d: LeaseDatum, action, ref: OutputReference, tx: Transaction) -> Bool {
+fn spend_at(
+  d: LeaseDatum,
+  action,
+  ref: OutputReference,
+  tx: Transaction,
+) -> Bool {
   canon.canon.spend(settings_policy, settings_name, Some(d), action, ref, tx)
 }
 
@@ -51,9 +57,40 @@ fn set_payout(d: LeaseDatum, payout: Address) -> Bool {
   )
 }
 
+/// An origination where the payout's own key signs and receives the lessor
+/// token, so only the payout's shape decides the outcome.
 fn originate_paying(payout: Address) -> Bool {
   let d = LeaseDatum { ..lease(terms(False), 0), payout }
-  mint(Originate { seed: seed() }, originate_tx(d))
+  let base = originate_tx(d)
+  expect [lease_out, lessor_out] = base.outputs
+  let signer =
+    when payout.payment_credential is {
+      VerificationKey(k) -> [k]
+      Script(_) -> []
+    }
+  mint(
+    Originate { seed: seed() },
+    Transaction {
+      ..base,
+      outputs: [lease_out, Output { ..lessor_out, address: payout }],
+      extra_signatories: list.concat([lessee_key], signer),
+    },
+  )
+}
+
+/// The default origination, with the lessor token sent to `to` and the
+/// given signatures.
+fn originate_signed(to: Address, signatories: List<ByteArray>) -> Bool {
+  let base = originate_tx(lease(terms(False), 0))
+  expect [lease_out, lessor_out] = base.outputs
+  mint(
+    Originate { seed: seed() },
+    Transaction {
+      ..base,
+      outputs: [lease_out, Output { ..lessor_out, address: to }],
+      extra_signatories: signatories,
+    },
+  )
 }
 
 // =========================================== V1: a payout no payment can reach
@@ -124,7 +161,44 @@ test review_set_payout_script_with_inline_script_stake() {
   )
 }
 
-test review_originate_paying_a_script() {
+// ======================================= Two-party origination (follow-up)
+//
+// A second review noted that the lessee, who builds the origination, could
+// name the lessor's address as payout and keep the lessor token, then redirect
+// the payments. The payout's key now signs and receives the lessor token.
+
+test two_party_lessor_signs_and_holds_the_token() {
+  originate_signed(key_address(lessor_key), [lessee_key, lessor_key])
+}
+
+test two_party_without_the_lessors_signature() fail {
+  originate_signed(key_address(lessor_key), [lessee_key])
+}
+
+// The 9.4 scenario: payments named to the lessor, token kept by the lessee.
+test two_party_lessee_keeps_the_lessor_token() fail {
+  originate_signed(key_address(lessee_key), [lessee_key, lessor_key])
+}
+
+test two_party_lessor_token_to_a_third_key() fail {
+  originate_signed(key_address(thief_key), [lessee_key, lessor_key, thief_key])
+}
+
+// The payout's stake part is free: only its key must match.
+test two_party_lessor_token_to_the_same_key_other_stake() {
+  originate_signed(
+    from_verification_key(lessor_key) |> with_delegation_key(lessee_key),
+    [lessee_key, lessor_key],
+  )
+}
+
+// A lessee may be its own lessor (one key signs once): the demo's case.
+test two_party_lessee_is_its_own_lessor() {
+  originate_paying(key_address(lessee_key))
+}
+
+// A script payout cannot sign: it receives the lessor position afterwards.
+test two_party_originate_paying_a_script() fail {
   originate_paying(script_address())
 }
 
@@ -165,12 +239,11 @@ test review_unpayable_payout_cannot_be_reached_by_default() fail {
 test review_originate_with_lessor_token_inside_lease() fail {
   let base = originate_tx(lease(terms(False), 0))
   expect [lease_out, _lessor_out] = base.outputs
-  let out =
-    Output {
-      ..lease_out,
-      value: lease_out.value
-        |> add(policy, logic.lessor_name(logic.lease_id(seed())), 1),
-    }
+  let out = Output {
+    ..lease_out,
+    value: lease_out.value
+      |> add(policy, logic.lessor_name(logic.lease_id(seed())), 1),
+  }
   mint(Originate { seed: seed() }, Transaction { ..base, outputs: [out] })
 }
 
@@ -182,8 +255,10 @@ test review_originate_with_lessor_token_inside_lease() fail {
 // the window ends after where installment n + 1 would fall. Without it, a fully
 // paid lease could stay in default and be terminated.
 test review_last_installment_cures_late() {
-  let d =
-    LeaseDatum { ..lease(terms(False), 2), default_declared_at: Some(1_600) }
+  let d = LeaseDatum {
+    ..lease(terms(False), 2),
+    default_declared_at: Some(1_600),
+  }
   spend(
     d,
     Pay,
@@ -205,15 +280,14 @@ test review_fake_lease_rides_on_a_real_burn() fail {
   let real = lease(terms(False), 3)
   let fake_d = LeaseDatum { ..real, lessee: VerificationKey(thief_key) }
   let fake_raw: Data = fake_d
-  let fake =
-    Input {
-      output_reference: other_ref(),
-      output: Output {
-        ..lease_input(fake_d).output,
-        value: from_lovelace(40_000_000),
-        datum: InlineDatum(fake_raw),
-      },
-    }
+  let fake = Input {
+    output_reference: other_ref(),
+    output: Output {
+      ..lease_input(fake_d).output,
+      value: from_lovelace(40_000_000),
+      datum: InlineDatum(fake_raw),
+    },
+  }
   spend_at(
     fake_d,
     Return,
@@ -237,7 +311,9 @@ test review_lessor_token_as_reference_input() fail {
       ..placeholder,
       inputs: [lease_input(d)],
       reference_inputs: [lessor_token_input()],
-      outputs: [lease_output(LeaseDatum { ..d, payout: key_address(thief_key) })],
+      outputs: [
+        lease_output(LeaseDatum { ..d, payout: key_address(thief_key) }),
+      ],
     },
   )
 }
@@ -250,7 +326,9 @@ test review_seed_as_reference_input() fail {
     Originate { seed: seed() },
     Transaction {
       ..base,
-      inputs: [wallet_input(other_ref(), lessee_key, from_lovelace(500_000_000))],
+      inputs: [
+        wallet_input(other_ref(), lessee_key, from_lovelace(500_000_000)),
+      ],
       reference_inputs: [seed_in, settings_input(False, 1_000)],
     },
   )

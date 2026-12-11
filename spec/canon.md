@@ -92,7 +92,10 @@ the names derived from `seed`; the state token goes to a fresh lease UTxO at
 the script address (no reference script) whose datum has `lease_id = id`,
 `paid = 0`, no default, `origin_index = index`; the terms are sane
 (installment, installments, period > 0, grace, price ≥ 0, termination delay
-> 0, tolerance ≥ 2 if indexed); the lessee signs.
+> 0, tolerance ≥ 2 if indexed); the payout is payable; the lease output holds
+no lessor token; the lessee signs. **Two parties:** the payout is a key address
+whose key signs too and receives the lessor token, so whoever collects holds
+the lessor position and agreed to it.
 
 Every spend of a lease checks that the spent UTxO carries its state token.
 When the lease continues, there is exactly one output with the state token, at

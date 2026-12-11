@@ -216,6 +216,10 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
     setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
 
   const originate = async () => {
+    // Two-party origination: the lessor's key signs too. This app signs with
+    // one wallet, so the lessor is that wallet; a lessor elsewhere co-signs
+    // the transaction with its own wallet (see the off-chain library).
+    if (keyHashOf(form.lessor.trim()) !== me) throw new Error(t("f.twoParty"));
     const unit = demoTimes ? 60_000 : 86_400_000;
     const now = await session.chainNowMs();
     const period = Number(form.period) * unit;

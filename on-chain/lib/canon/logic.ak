@@ -214,13 +214,12 @@ pub fn lessor_present(tx: Transaction, policy: PolicyId, id: ByteArray) -> Bool 
 /// no output can carry would make every payment impossible, and could then
 /// default a lessee who wanted to pay.
 pub fn payable(address: Address) -> Bool {
-  let hash_ok =
-    fn(c: Credential) {
-      when c is {
-        VerificationKey(h) -> bytearray.length(h) == 28
-        Script(h) -> bytearray.length(h) == 28
-      }
+  let hash_ok = fn(c: Credential) {
+    when c is {
+      VerificationKey(h) -> bytearray.length(h) == 28
+      Script(h) -> bytearray.length(h) == 28
     }
+  }
   and {
     hash_ok(address.payment_credential),
     when address.stake_credential is {
@@ -228,5 +227,36 @@ pub fn payable(address: Address) -> Bool {
       Some(Inline(c)) -> hash_ok(c)
       Some(Pointer { .. }) -> False
     },
+  }
+}
+
+/// The lessor's consent to a new lease. The payout must be a key address,
+/// that key must sign the origination, and the lessor token must go to that
+/// same key: whoever collects the installments holds the lessor position and
+/// agreed to it. The lessee builds the lease, so without this the lessee alone
+/// could name a lessor's address as payout and keep the lessor token, then
+/// redirect the payments. A lessor behind a script receives the token and the
+/// payments afterwards (`SetPayout`).
+pub fn lessor_consents(
+  outputs: List<Output>,
+  policy: PolicyId,
+  lessor: AssetName,
+  payout: Address,
+  signatories: List<ByteArray>,
+) -> Bool {
+  when payout.payment_credential is {
+    VerificationKey(k) -> and {
+        list.has(signatories, k),
+        list.any(
+          outputs,
+          fn(o) {
+            and {
+              quantity_of(o.value, policy, lessor) == 1,
+              o.address.payment_credential == VerificationKey(k),
+            }
+          },
+        ),
+      }
+    Script(_) -> False
   }
 }

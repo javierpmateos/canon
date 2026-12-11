@@ -13,24 +13,32 @@
     "launchTx": "a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9"
   },
   "canon": {
-    "scriptAddress": "addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97",
-    "policyId": "ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0"
+    "scriptAddress": "addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7",
+    "policyId": "0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24"
   },
-  "demoLeases": [
+  "demoLeases": [],
+  "supersededCanon": [
     {
-      "leaseId": "0af7b78903017e7d56af8f1ac14490ba85f89a40d416b258bc175e2e",
-      "originateTx": "3c6fa848c7a012b28ac41b96e06c3a9c27e4dc9f2d4511ab5a5a892592148b9b"
+      "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
+      "policyId": "12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec",
+      "demoLeases": [
+        {
+          "leaseId": "31996a9db0d032206d19c60db2ef6e7c0c792e8706f9cb70e57b1eab",
+          "originateTx": "da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004"
+        }
+      ],
+      "note": "Canon before the independent review (SECURITY.md R1, R2). Superseded: the same Settings now serve the fixed validator."
+    },
+    {
+      "scriptAddress": "addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97",
+      "policyId": "ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0",
+      "demoLeases": [
+        {
+          "leaseId": "0af7b78903017e7d56af8f1ac14490ba85f89a40d416b258bc175e2e",
+          "originateTx": "3c6fa848c7a012b28ac41b96e06c3a9c27e4dc9f2d4511ab5a5a892592148b9b"
+        }
+      ],
+      "note": "Canon after the first review (R1\u2013R4), before two-party origination (SECURITY.md R5). Superseded: the same Settings serve the current validator."
     }
-  ],
-  "supersededCanon": {
-    "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
-    "policyId": "12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec",
-    "demoLeases": [
-      {
-        "leaseId": "31996a9db0d032206d19c60db2ef6e7c0c792e8706f9cb70e57b1eab",
-        "originateTx": "da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004"
-      }
-    ],
-    "note": "Canon before the independent review (SECURITY.md R1, R2). Superseded: the same Settings now serve the fixed validator."
-  }
+  ]
 }

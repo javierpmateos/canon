@@ -54,6 +54,15 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           logic.sane_terms(lease.terms),
           // The lessee signs (or its script approves) the terms.
           is_authorized(lease.lessee, self.extra_signatories, self.withdrawals),
+          // Two parties: the payout's key signs too and receives the lessor
+          // token, so the lessor position is held by whoever collects.
+          logic.lessor_consents(
+            self.outputs,
+            policy_id,
+            lessor,
+            lease.payout,
+            self.extra_signatories,
+          ),
         }
       }
 

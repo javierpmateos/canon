@@ -134,9 +134,11 @@ test attack_originate_while_paused() fail {
   )
 }
 
-// Bind a lessee who never agreed (no signature).
+// Bind a lessee who never agreed (no signature; the lessor did sign).
 test attack_originate_without_lessee_signature() fail {
-  originate(Transaction { ..originate_tx(fixed()), extra_signatories: [] })
+  originate(
+    Transaction { ..originate_tx(fixed()), extra_signatories: [lessor_key] },
+  )
 }
 
 // Bring Settings from a policy the attacker controls.

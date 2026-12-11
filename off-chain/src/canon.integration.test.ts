@@ -117,6 +117,8 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
       legal,
       deposit: 30_000_000n,
     });
+    // Two-party origination: the lessor co-signs.
+    await orig.built.sign({ signers: lessor.wallet });
     await waitForTx(provider, await signAndSubmit(orig.built));
     let lease = await poll("lease originated", () => asLessee.lease(orig.leaseId), (l) => l !== undefined);
 
@@ -154,6 +156,7 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
       legal: { ...legal, assetReference: "tractor-0002" },
       deposit: 30_000_000n,
     });
+    await orig2.built.sign({ signers: lessor.wallet });
     await waitForTx(provider, await signAndSubmit(orig2.built));
     let lease2 = await poll("second lease originated", () => asLessor.lease(orig2.leaseId), (l) => l !== undefined);
     await waitForTx(provider, await signAndSubmit(await asLessor.declareDefault(lease2!, await chainTime(provider))));

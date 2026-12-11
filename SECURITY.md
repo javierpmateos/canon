@@ -16,8 +16,8 @@ the hackathon. It is declared in the README.
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 172 Aiken tests (157 unit, 15 property-based); the summary
-                        # reports 1657 checks: each property counts its 100 cases
+just test-on-chain     # 178 Aiken tests (163 unit, 15 property-based); the summary
+                        # reports 1663 checks: each property counts its 100 cases
 just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
@@ -29,7 +29,7 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 15 from the independent review + 15 property-based, all pass |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 21 from the two reviews + 15 property-based, all pass |
 | Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 86 tampered payments: the validator agreed with the model on every one |
 | Mutation testing, `canon.ak` + `logic.ak` | 180 mutants: 132 killed, 45 do not compile, **3 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
@@ -74,6 +74,21 @@ reference input, and the tag on the purchase payment. Each now has a test.
 Tests: `review_last_installment_cures_late`, `review_fake_lease_rides_on_a_real_burn`,
 `review_lessor_token_as_reference_input`, `review_seed_as_reference_input`,
 `review_purchase_paid_with_another_leases_tag`.
+
+**R5. The lessee alone chose where the lessor token went (second review).**
+Origination is built and signed by the lessee. It could name the lessor's
+address as payout, so the payments looked right, while keeping the lessor
+token, and later redirect the payments with `SetPayout`. Origination is now
+two-party: the payout must be a key address, that key must sign, and the
+lessor token must go to that same key. Whoever collects holds the lessor
+position and agreed to it. A lessee may still be its own lessor (one key, one
+signature), and a lessor behind a script receives the position afterwards.
+Tests: `two_party_without_the_lessors_signature`,
+`two_party_lessee_keeps_the_lessor_token`, `two_party_lessor_token_to_a_third_key`,
+`two_party_originate_paying_a_script`, and the accepted cases
+`two_party_lessor_signs_and_holds_the_token`,
+`two_party_lessor_token_to_the_same_key_other_stake`,
+`two_party_lessee_is_its_own_lessor`. The first four fail without the rule.
 
 **C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
 of the index was judged at the window's lower bound. A lessor could build a
@@ -150,13 +165,12 @@ Each one now has a test, and the mutant it let through is now killed.
   invalidates a payment built against the old lease UTxO; the payer rebuilds
   it. Repeating this to stall a cure only costs fees, so it is an operational
   risk for a hostile lessor rather than a theft. Not prevented on chain.
-- **Origination is the lessee's transaction, so the lessor checks it before
-  delivering the asset.** The lessor does not sign it: the validator fixes the
-  token names, the state token's place and a payable payout, but not where the
-  lessor token goes, nor the deposit or the terms. Before handing over the
-  asset, the lessor confirms on chain that the lessor token is in its wallet
-  and that the terms, deposit, currency and payout are the agreed ones. A
-  two-party origination (the lessor signing too) is a next step.
+- **Both parties sign the origination (R5), and the terms are theirs.** The
+  validator fixes the token names, the state token's place, a payable payout
+  held by the signing lessor and sane terms. The amounts (installment,
+  deposit, currency, purchase price) are what the two parties signed. The
+  physical asset is delivered off chain, after the lessor sees the lease on
+  chain.
 - **Each closing pays the deposit to the one party that can sign it.**
   `Purchase` and `Return` need the lessee's signature and the deposit is the
   lessee's; `Terminate` needs the lessor's and the deposit is the lessor's.
@@ -215,8 +229,9 @@ Settings comes from the npm package: the devnet test and the preprod
 deployment read the same datum, so this pair works today. Aligning both on one
 release, then rebuilding and redeploying, is a step before mainnet.
 
-The first preprod deployment of Canon (policy `12eb92f7…beec`) is superseded
-by the fixed validator; its demo lease stays there and is not migrated.
+The two earlier preprod deployments of Canon (policies `12eb92f7…beec` and
+`ed2feaca…99e0`) are superseded by the current validator; their demo leases
+stay there and are not migrated.
 
 ## Template validators (pre-existing work)
 

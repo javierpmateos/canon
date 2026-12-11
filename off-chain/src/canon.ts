@@ -112,6 +112,12 @@ export function indexedAmount(amount: bigint, terms: LeaseTerms, originIndex: bi
   return (num + originIndex - 1n) / originIndex;
 }
 
+/** The payment key hash of a key address, or null for a script address. */
+export function keyHashOfAddress(address: string): string | null {
+  const { pubKeyHash, scriptHash } = deserializeAddress(address);
+  return pubKeyHash && !scriptHash ? pubKeyHash : null;
+}
+
 export const dueAt = (terms: LeaseTerms, k: number) => terms.firstDue + (k - 1) * terms.period;
 
 // Transactions start at a slot boundary. Slots last 1 s and start on whole
@@ -373,8 +379,11 @@ export class CanonContract {
 
   /**
    * Originate a lease. The wallet is the lessee: it signs the terms and posts
-   * the deposit. The lessor token goes to `lessorAddress`; installments go to
-   * `payout` (default: the lessor address).
+   * the deposit. The lessor token goes to `lessorAddress`, and installments to
+   * `payout` (default: the lessor address), which must share the lessor's
+   * payment key. Two parties: the lessor's key is a required signer too. When
+   * it is not the wallet's, have the lessor co-sign the built transaction
+   * (`built.sign({ signers: lessorWallet })`) before submitting.
    */
   async originate(p: {
     lesseeKeyHash: string;
@@ -387,6 +396,10 @@ export class CanonContract {
     const { utxos } = await this.builder.readPayer(this.input.wallet);
     const seed = utxos[0];
     if (!seed) throw new Error("No UTxOs found in wallet");
+    const lessorKey = keyHashOfAddress(p.lessorAddress);
+    if (!lessorKey) throw new Error("The lessor must be a key address at origination (a script can receive the position later)");
+    if (keyHashOfAddress(p.payout ?? p.lessorAddress) !== lessorKey)
+      throw new Error("The payout must use the lessor's payment key at origination");
     const leaseId = leaseIdOf(seed);
     const settings = await this.indexNow();
     if (settings.paused) throw new Error("Originations are paused in Canon Settings");
@@ -417,6 +430,7 @@ export class CanonContract {
         output({ address: p.lessorAddress, value: { [this.lessorUnit(leaseId)]: 1n }, label: "lessor token" }),
         referenceInput({ utxo: settings.utxo, label: "settings" }),
         guard.pubKey({ keyHash: p.lesseeKeyHash }),
+        ...(lessorKey !== p.lesseeKeyHash ? [guard.pubKey({ keyHash: lessorKey })] : []),
       ],
       { payer: this.input.wallet },
     );

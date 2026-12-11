@@ -105,6 +105,11 @@ DEMETER_API_KEY=blockfrostXXXXXXXX      # or BLOCKFROST_PROJECT_ID=preprodXXXXXX
 
 The key stays on your machine: the dev server proxies chain queries, and the browser never sees it.
 
+A lease is originated by both parties: the lessee signs the terms and the
+lessor signs too and receives the lessor token. In the app the lessor is your
+own wallet; with the library, a lessor elsewhere co-signs the built
+transaction (`built.sign({ signers: lessorWallet })`).
+
 In every mode, each lease card shows the transaction's anatomy before you sign
 and an **investor view**: what the lessor token still collects and, for a
 price you enter, its annualized return (real, for indexed leases). A new lease
@@ -146,18 +151,17 @@ components at the end of this file.
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0`](https://preprod.cardanoscan.io/tokenPolicy/ed2feaca268f469210567c28d41693825c7408684c5a466930a399e0) |
-| Canon lease address | [`addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97`](https://preprod.cardanoscan.io/address/addr_test1wrkjl6k2y685dyss2e7z34qkjwp9caqgdpx953nfxz3encqtkun97) |
+| Canon script hash = lease policy id | [`0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24`](https://preprod.cardanoscan.io/tokenPolicy/0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24) |
+| Canon lease address | [`addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7`](https://preprod.cardanoscan.io/address/addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `0af7b789…5e2e` originated | [`3c6fa848…8b9b`](https://preprod.cardanoscan.io/transaction/3c6fa848c7a012b28ac41b96e06c3a9c27e4dc9f2d4511ab5a5a892592148b9b) |
-| Demo lease: installment 1 paid (CLI) | [`cb5c9458…67f5`](https://preprod.cardanoscan.io/transaction/cb5c94587a104e390b1a5a3eb07c9c63ac9b06619649275d84f8fecbab3d67f5) |
-| Demo lease: installment 2 paid (Lace, from the app) | [`2e026679…90b8`](https://preprod.cardanoscan.io/transaction/2e0266798e3c9fce535473e0faf253433b31917de9701c360dc38968d0d590b8) |
+DEMO_ROWS
 
-The validator was redeployed after the independent review (R1 and R2 in
-[`SECURITY.md`](SECURITY.md)). The same Settings serve the fixed validator.
-The earlier one, at policy `12eb92f7…beec` with a demo lease paid twice, is
+The validator was redeployed twice: after the independent review (R1, R2)
+and for two-party origination (R5), see [`SECURITY.md`](SECURITY.md). The same
+Settings serve the current validator. The earlier ones, at policies
+`12eb92f7…beec` and `ed2feaca…99e0`, each with a demo lease paid twice, are
 superseded and kept in `deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
@@ -166,22 +170,24 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **172 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **178 Aiken tests.** 34 cover the paths a real lease takes and the exact
   edge of every rule. 15 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  15 come from an independent review (below). The other 30 are the
-  template's. Aiken's summary reports 1657 checks, because each property
+  21 come from two reviews (below). The other 30 are the
+  template's. Aiken's summary reports 1663 checks, because each property
   counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
   the lessor could set a payout address no ledger output can carry, making
   every payment impossible, and then default the lessee. It also found a
-  hardening issue and five checks no test guarded. All are fixed or covered,
-  each with a test that fails without the fix. See R1–R4 in
+  hardening issue and five checks no test guarded. A second review noted that
+  the lessee alone chose where the lessor token went, so origination is now
+  two-party: the lessor signs and receives the token. All are fixed or
+  covered, each with a test that fails without the fix. See R1–R5 in
   [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
   and `logic.ak` is weakened in turn (180 mutants), and some test must fail.
@@ -225,8 +231,8 @@ AI assistants were used during development.
 
 ## Next steps
 
-- **Two-party origination**, with the lessor signing as well (see *Accepted by
-  design* in [`SECURITY.md`](SECURITY.md)), and an external audit before mainnet.
+- **An external audit before mainnet**, and a co-signing flow in the app for
+  a lessor with its own wallet (the library already supports it).
 - **The index from a verifiable feed** (a Cardano oracle such as Orcfax
   reading the official UVA and CER series), with a multisig publisher and a
   cap on each change.

@@ -266,6 +266,6 @@ pub fn originate_tx(d: LeaseDatum) -> Transaction {
     ],
     mint: from_asset(policy, logic.lessor_name(id()), 1)
       |> add(policy, logic.state_name(id()), 1),
-    extra_signatories: [lessee_key],
+    extra_signatories: [lessee_key, lessor_key],
   }
 }
