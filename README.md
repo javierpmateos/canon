@@ -23,7 +23,7 @@ Built solo for the Cardano DevX Hackathon (December 2026).
 
 ## Team
 
-- **Javier Mateos** ([@javierpmateos](https://github.com/javierpmateos)), Mar del Plata, Argentina. Author of ERC-8348 (Financial Lease) for Ethereum.
+- **Javier Mateos** ([@javierpmateos](https://github.com/javierpmateos)), Mar del Plata, Argentina. Author of ERC-8348 (Financial Lease) for Ethereum, merged as Draft into [ethereum/ERCs](https://github.com/ethereum/ERCs/pull/1907).
 
 ## How it works
 
@@ -157,6 +157,8 @@ components at the end of this file.
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
 | Demo lease `efa3f1a0…154e` originated (lessee and lessor both sign) | [`38da8e16…9b86`](https://preprod.cardanoscan.io/transaction/38da8e16b6daf2a4c255edee31a5e9982e7c355d9a2037ef3f4417c38ac19b86) |
+| Installment 1 paid | [`2c3e7016…f41e`](https://preprod.cardanoscan.io/transaction/2c3e7016a92d0bc099e6c763d37162b740396dc0fc3ad7c823a7bee988ecf41e) |
+| Installment 2 paid from the CLI; the lease stays active at 2/3 | [`3f62afad…e5cb`](https://preprod.cardanoscan.io/transaction/3f62afad8a1f4e7b9a06bdbf6d08118bc27127a44596bc3311d56f7d4cc5e5cb) |
 
 The validator was redeployed twice: after the independent review (R1, R2)
 and for two-party origination (R5), see [`SECURITY.md`](SECURITY.md). The same
