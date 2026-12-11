@@ -102,11 +102,14 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **142 Aiken tests.** 34 cover the paths a real lease takes and the exact
-  edge of every rule. 78 are security tests: each attack starts from an accepted transaction and changes
-  one thing (double satisfaction, foreign tokens, wrong recipient or stake
-  key, back-dated windows, forged Settings, stale or zero index, recovery
-  race…). The rest are the template's.
+- **157 Aiken tests.** 34 cover the paths a real lease takes and the exact
+  edge of every rule. 15 are property-based: each runs on generated cases and
+  shrinks any failure to the smallest counterexample (exact indexation, any
+  underpayment rejected, liveness monotone in the window…). 78 are security
+  tests: each attack starts from an accepted transaction and changes one
+  thing (double satisfaction, foreign tokens, wrong recipient or stake key,
+  back-dated windows, forged Settings, stale or zero index, recovery race…).
+  The other 30 are the template's.
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
   and `logic.ak` is weakened in turn (165 mutants), and some test must fail.
   Every mutant that compiles is killed except 3, which are equivalent (no
