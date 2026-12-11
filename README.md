@@ -55,6 +55,32 @@ Built solo for the Cardano DevX Hackathon (December 2026).
   and value. Payments to different leases never contend. The lessor token
   makes positions composable with any wallet, DEX or vault, with no approvals.
 
+### The index oracle
+
+Like any real-world asset on chain, an indexed lease depends on a number from
+outside the chain: the adjustment index (UVA, CER, CPI or a rate), which the
+Settings administrator publishes with the time it was observed. The
+administrator is trusted for that value, and [`SECURITY.md`](SECURITY.md)
+declares it as such. The contract limits what a late or wrong oracle can do:
+
+- **Fail-safe when late.** While the index is older than the lease's
+  tolerance, payments still work with the last published value, but no one
+  can declare default or terminate. After an outage, a grace period of half
+  the tolerance gives the lessee time to pay at the new index first.
+- **No zero index.** An index of zero cannot be used to pay, to default or to
+  terminate.
+- **Auditable.** Every value and its observation time is published on chain,
+  and lease amounts are computed from it by the validator, rounded up to the
+  lovelace.
+- **Timelocked changes.** Settings applies a proposal only after its
+  `applyDelay`, so a publication can be reviewed before it takes effect. The
+  preprod demo uses a delay of 0.
+
+Next steps: feed the index from a Cardano oracle network (Orcfax or Charli3)
+reading the official source (the BCRA publishes UVA and CER daily), move the
+administrator to a multisig of lessors, and cap the change between two
+publications.
+
 ## Run it
 
 Requirements: [just](https://github.com/casey/just), Node 20+, Aiken 1.1.24.
