@@ -148,17 +148,26 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
     await waitForTx(provider, await signAndSubmit(await asLessee.purchase(lease!)));
     await poll("lease closed by purchase", () => asLessee.lease(orig.leaseId), (l) => l === undefined);
 
-    // Second lease: default, then termination after the delay.
+    // Second lease, with a prepayment window of 0 (each installment payable
+    // only from its due date): pay one, then default and terminate.
     const orig2 = await asLessee.originate({
       lesseeKeyHash: lessee.keyHash,
       lessorAddress: lessor.address,
-      terms: { ...terms, indexed: false },
+      terms: { ...terms, indexed: false, prepayWindow: 0 },
       legal: { ...legal, assetReference: "tractor-0002" },
       deposit: 30_000_000n,
     });
     await orig2.built.sign({ signers: lessor.wallet });
     await waitForTx(provider, await signAndSubmit(orig2.built));
     let lease2 = await poll("second lease originated", () => asLessor.lease(orig2.leaseId), (l) => l !== undefined);
+    expect(lease2!.datum.terms.prepayWindow).toBe(0);
+    // Installment 1 is past due, so the window is open: the script checks the
+    // lower bound against due(1) - 0.
+    await waitForTx(provider, await signAndSubmit(await asLessee.pay(lease2!, await chainTime(provider))));
+    lease2 = await poll("windowed installment paid", () => asLessor.lease(orig2.leaseId), (l) => l?.datum.paid === 1);
+    // Before the window the builder refuses (the script would too, see canon_prepay.test.ak).
+    const future = { ...lease2!, datum: { ...lease2!.datum, terms: { ...lease2!.datum.terms, firstDue: (await chainTime(provider)) + 3_600_000 } } };
+    await expect(asLessee.pay(future, await chainTime(provider))).rejects.toThrow("Too early");
     await waitForTx(provider, await signAndSubmit(await asLessor.declareDefault(lease2!, await chainTime(provider))));
     lease2 = await poll("second default declared", () => asLessor.lease(orig2.leaseId), (l) => l?.datum.defaultDeclaredAt !== null);
     // Terminating before the delay is rejected by the script.

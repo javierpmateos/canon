@@ -64,6 +64,10 @@ pub type LeaseTerms {
   index_tolerance: Int,
   /// Minimum time between declaring a default and terminating for it (> 0).
   termination_delay: Int,
+  /// Prepayment policy. `None`: any installment may be paid at any time.
+  /// `Some(w)`: installment k may be paid only from `due(k) - w` on (w >= 0),
+  /// judged at the validity range's lower bound.
+  prepay_window: Option<Int>,
 }
 
 /// The legal layer: what the on-chain lease points to off-chain.

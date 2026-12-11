@@ -86,6 +86,7 @@ pub fn terms(indexed: Bool) -> LeaseTerms {
     indexed,
     index_tolerance: 10_000,
     termination_delay: 2_000,
+    prepay_window: None,
   }
 }
 

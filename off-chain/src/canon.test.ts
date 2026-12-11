@@ -9,6 +9,7 @@ import {
   leaseDatumData,
   leaseIdOf,
   leaseStatus,
+  payableFrom,
   type LeaseTerms,
   lessorName,
   stateName,
@@ -30,6 +31,7 @@ const terms = (indexed: boolean): LeaseTerms => ({
   indexed,
   indexTolerance: 10_000,
   terminationDelay: 2_000,
+  prepayWindow: null,
 });
 
 const datum = (paid: number, declared: number | null = null): LeaseDatum => ({
@@ -67,7 +69,8 @@ describe("indexation", () => {
 describe("datum encoding", () => {
   it("round-trips through CBOR", () => {
     const staked = { ...datum(1), payout: "addr_test1qq092qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr5rmcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4kz6sk" };
-    for (const d of [datum(0), datum(2, 1_600), staked]) {
+    const windowed = { ...datum(1), terms: { ...terms(true), prepayWindow: 300 } };
+    for (const d of [datum(0), datum(2, 1_600), staked, windowed]) {
       const cbor = serializeData(leaseDatumData(d));
       expect(decodeLeaseDatum(cbor, 0)).toEqual(d);
     }
@@ -89,6 +92,16 @@ describe("status", () => {
     // Termination needs now > declared (1_600) + delay (2_000): first slot 4_000.
     expect(leaseStatus(datum(1, 1_600), 3_000)).toMatchObject({ status: "defaulted", terminableFrom: 4_000 });
     expect(leaseStatus(datum(3), 9_000).status).toBe("completed");
+  });
+  it("opens payments at due - window with a prepayment window (mirrors canon_prepay.test.ak)", () => {
+    expect(leaseStatus(datum(0), 0).payableFrom).toBeNull(); // no window: any time
+    const w = (paid: number, win: number) => ({ ...datum(paid), terms: { ...terms(false), prepayWindow: win } });
+    expect(payableFrom(w(0, 300).terms, 1)).toBe(700);
+    expect(payableFrom(w(1, 300).terms, 2)).toBe(1_700);
+    expect(payableFrom(w(0, 0).terms, 1)).toBe(1_000);
+    // Rounded up to the first slot start the lower bound can take.
+    expect(leaseStatus(w(0, 300), 0).payableFrom).toBe(1_000);
+    expect(leaseStatus(w(0, 0), 0).payableFrom).toBe(1_000);
   });
   it("counts overdue installments by formula, matching the schedule at every edge", () => {
     for (let now = 0; now <= 4_500; now += 250)

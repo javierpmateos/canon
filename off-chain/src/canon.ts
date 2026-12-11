@@ -59,6 +59,9 @@ export type LeaseTerms = {
   indexTolerance: number;
   /** Min time between declaring a default and terminating (ms, > 0). */
   terminationDelay: number;
+  /** Prepayment policy: null or absent = any installment may be paid at any
+   * time; `w` (ms, >= 0) = installment k may be paid from `due(k) - w` on. */
+  prepayWindow?: number | null;
 };
 
 export type LegalRef = {
@@ -120,6 +123,10 @@ export function keyHashOfAddress(address: string): string | null {
 
 export const dueAt = (terms: LeaseTerms, k: number) => terms.firstDue + (k - 1) * terms.period;
 
+/** Earliest time installment `k` may be paid, or null if it may be paid any time. */
+export const payableFrom = (terms: LeaseTerms, k: number): number | null =>
+  terms.prepayWindow == null ? null : dueAt(terms, k) - terms.prepayWindow;
+
 // Transactions start at a slot boundary. Slots last 1 s and start on whole
 // seconds on mainnet, preprod, preview, Yaci and the demo chain.
 /** The first slot start strictly after `t`: the earliest valid lower bound for
@@ -161,10 +168,12 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
   defaultableFrom: number | null;
   terminableFrom: number | null;
   blockedByIndex: boolean;
+  /** Earliest time the next installment may be paid (null: any time). */
+  payableFrom: number | null;
 } {
   const { terms } = d;
   if (d.paid >= terms.installments) {
-    return { status: "completed", nextDue: null, overdue: 0, defaultableFrom: null, terminableFrom: null, blockedByIndex: false };
+    return { status: "completed", nextDue: null, overdue: 0, defaultableFrom: null, terminableFrom: null, blockedByIndex: false, payableFrom: null };
   }
   const gate = terms.indexed && config ? indexGate(config, terms.indexTolerance) : null;
   const gated = (t: number) => (gate ? Math.max(t, firstSlotFrom(gate.from)) : t);
@@ -181,6 +190,10 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
     defaultableFrom: d.defaultDeclaredAt === null ? gated(firstSlotAfter(nextDue + terms.grace)) : null,
     terminableFrom: d.defaultDeclaredAt !== null ? gated(firstSlotAfter(d.defaultDeclaredAt + terms.terminationDelay)) : null,
     blockedByIndex,
+    payableFrom: (() => {
+      const p = payableFrom(terms, d.paid + 1);
+      return p === null ? null : firstSlotFrom(p);
+    })(),
   };
 }
 
@@ -216,6 +229,7 @@ export function leaseDatumData(d: LeaseDatum): Data {
       mBool(t.indexed),
       BigInt(t.indexTolerance),
       BigInt(t.terminationDelay),
+      option(t.prepayWindow == null ? null : BigInt(t.prepayWindow)),
     ]),
     mConStr0([d.legal.agreementHash, hexOf(d.legal.jurisdiction), hexOf(d.legal.assetReference)]),
     d.originIndex,
@@ -254,6 +268,7 @@ export function decodeLeaseDatum(cbor: string, networkId: number): LeaseDatum {
       indexed: c(t[8]) === 1,
       indexTolerance: Number(int(t[9])),
       terminationDelay: Number(int(t[10])),
+      prepayWindow: c(t[11]) === 0 ? Number(int(t[11]!.fields![0])) : null,
     },
     legal: { agreementHash: bytes(l[0]), jurisdiction: textOf(bytes(l[1])), assetReference: textOf(bytes(l[2])) },
     originIndex: int(originIndex),
@@ -486,6 +501,10 @@ export class CanonContract {
     if (next > d.terms.installments) throw new Error("Every installment is already paid");
     const parts = [this.spendLease(lease, Pay)];
     if (d.terms.indexed) parts.push(referenceInput({ utxo: (await this.indexNow()).utxo, label: "settings" }) as never);
+    // With a prepayment window the script judges the lower bound, which is
+    // aligned down to a slot: refuse here rather than fail in the script.
+    const opens = payableFrom(d.terms, next);
+    this.checkPayable(opens, now, next);
     let declared = d.defaultDeclaredAt;
     if (declared !== null) {
       // The script judges "everything due" at the upper bound, so when this
@@ -495,10 +514,19 @@ export class CanonContract {
       const w = nextDue - now > 60_000 && nextDue - now < 300_000 ? this.window(now, nextDue - now) : this.window(now);
       parts.push(validity(w) as never);
       if (next === d.terms.installments || dueAt(d.terms, next + 1) >= w.until) declared = null;
+    } else if (opens !== null) {
+      parts.push(validity(this.window(now)) as never);
     }
     parts.push(this.tagged(lease, await this.amountDue(lease)) as never);
     parts.push(this.continuing(lease, { ...d, paid: next, defaultDeclaredAt: declared }) as never);
     return this.builder.build(parts, { payer: this.input.wallet });
+  }
+
+  /** Refuses a payment before its prepayment window opens (the script would). */
+  private checkPayable(opens: number | null, now: number, k: number): void {
+    if (opens !== null && this.window(now).from < opens) {
+      throw new Error(`Too early: installment ${k} can be paid from ${new Date(firstSlotFrom(opens)).toISOString()}`);
+    }
   }
 
   /** Lessee exercises the purchase option (after the last installment). */

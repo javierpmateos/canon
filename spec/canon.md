@@ -69,7 +69,8 @@ LeaseDatum {
   lease_id, lessee: Credential, payout: Address,
   terms: LeaseTerms { currency_policy, currency_name, installment, installments,
                       first_due, period, grace, purchase_price, indexed,
-                      index_tolerance, termination_delay },
+                      index_tolerance, termination_delay,
+                      prepay_window: Option<Int> },
   legal: LegalRef { agreement_hash, jurisdiction, asset_reference },
   origin_index, paid, default_declared_at: Option<Int>,
 }
@@ -92,7 +93,7 @@ the names derived from `seed`; the state token goes to a fresh lease UTxO at
 the script address (no reference script) whose datum has `lease_id = id`,
 `paid = 0`, no default, `origin_index = index`; the terms are sane
 (installment, installments, period > 0, grace, price ≥ 0, termination delay
-> 0, tolerance ≥ 2 if indexed); the payout is payable; the lease output holds
+> 0, tolerance ≥ 2 if indexed, prepayment window ≥ 0 if set); the payout is payable; the lease output holds
 no lessor token; the lessee signs. **Two parties:** the payout is a key address
 whose key signs too and receives the lessor token, so whoever collects holds
 the lessor position and agreed to it.
@@ -104,7 +105,7 @@ expected datum.
 
 | Redeemer | Who | Rule |
 |---|---|---|
-| `Pay` | anyone | At any time (installments may be paid ahead, one at a time, at the index of the day). Pays installment `paid + 1` (indexed if needed) to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
+| `Pay` | anyone | At any time when `prepay_window` is `None` (installments may be paid ahead, one at a time, at the index of the day). With `Some(w)`, **now** ≥ due date of installment `paid + 1` − `w`; overdue installments are always payable. Pays installment `paid + 1` (indexed if needed) to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
 | `Purchase` | lessee | All installments paid; pays the (indexed) purchase price to `payout`, tagged; burns the state token. The lessee takes the deposit. |
 | `Return` | lessee | All installments paid; burns the state token. |
 | `DeclareDefault` | lessor | No default yet; **now** > due date of the first unpaid installment + grace; index liveness (below). Records `default_declared_at = deadline`, so it cannot be back-dated. |

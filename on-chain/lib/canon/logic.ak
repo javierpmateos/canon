@@ -87,6 +87,17 @@ pub fn deadline(range: ValidityRange) -> Int {
   t
 }
 
+/// Whether installment `k` may be paid in a transaction with validity `range`.
+/// With a prepayment window the lower bound, a time the ledger guarantees has
+/// passed, must have reached `due(k) - window`, so a payment cannot be
+/// back-dated into the window.
+pub fn payable_now(terms: LeaseTerms, k: Int, range: ValidityRange) -> Bool {
+  when terms.prepay_window is {
+    None -> True
+    Some(w) -> now(range) >= due(terms, k) - w
+  }
+}
+
 /// Terms a lease may be created with.
 pub fn sane_terms(terms: LeaseTerms) -> Bool {
   and {
@@ -96,6 +107,10 @@ pub fn sane_terms(terms: LeaseTerms) -> Bool {
     terms.grace >= 0,
     terms.purchase_price >= 0,
     terms.termination_delay > 0,
+    when terms.prepay_window is {
+      None -> True
+      Some(w) -> w >= 0
+    },
     // The recovery grace is half the tolerance: at least 2 keeps it within
     // 0 < grace < tolerance.
     or {

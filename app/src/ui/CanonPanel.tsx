@@ -203,6 +203,7 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
     deposit: "50",
     purchase: "30",
     indexed: true,
+    prepay: "", // empty: installments may be paid ahead at any time
     lessor: session.address,
   });
   // The signed agreement, hashed here in the browser (the file never leaves it).
@@ -236,6 +237,8 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
       // preprod for a monthly index such as UVA's published series.
       indexTolerance: demoTimes ? 600_000 : 30 * 86_400_000,
       terminationDelay: demoTimes ? 60_000 : 30 * 86_400_000,
+      // Prepayment window: installment k payable from due(k) - window. Empty = any time.
+      prepayWindow: form.prepay.trim() === "" ? null : Math.max(0, Number(form.prepay)) * unit,
     };
     // With no agreement file (a demo), the hash covers the form's fields only:
     // it then identifies the terms, not a signed contract.
@@ -295,6 +298,10 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
               <input value={form.grace} inputMode="numeric" onChange={set("grace")} />
             </label>
             <label>
+              <span>{t("f.prepay", { u: t(demoTimes ? "f.min" : "f.days") })}</span>
+              <input value={form.prepay} inputMode="numeric" placeholder={t("f.prepayAny")} onChange={set("prepay")} />
+            </label>
+            <label>
               <span>{t("f.deposit")}</span>
               <input value={form.deposit} inputMode="decimal" onChange={set("deposit")} />
             </label>
@@ -335,6 +342,7 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
           const price = indexedAmount(d.terms.purchasePrice, d.terms, d.originIndex, index);
           const deposit = BigInt(l.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
           const canDeclare = isLessor && st.status === "arrears" && !st.blockedByIndex && st.defaultableFrom !== null && chainNow >= st.defaultableFrom;
+          const payOpen = st.payableFrom === null || chainNow >= st.payableFrom;
           const canTerminate = isLessor && st.status === "defaulted" && !st.blockedByIndex && st.terminableFrom !== null && chainNow >= st.terminableFrom;
           return (
             <li key={d.leaseId} className={`lease lease-${st.status}`}>
@@ -371,9 +379,12 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
               </div>
               <div className="l-actions">
                 {st.status !== "completed" && (
-                  <button className="btn btn-sm" disabled={busy} onClick={() => void runTx(t("l.payTx", { n: d.paid + 1 }), () => api!.pay(l))}>
+                  <button className="btn btn-sm" disabled={busy || !payOpen} onClick={() => void runTx(t("l.payTx", { n: d.paid + 1 }), () => api!.pay(l))}>
                     {t("l.pay", { amount: money(due, d.terms) })}
                   </button>
+                )}
+                {st.status !== "completed" && !payOpen && st.payableFrom !== null && (
+                  <small className="muted">{t("l.payFrom", { when: when(st.payableFrom, chainNow) })}</small>
                 )}
                 {st.status === "completed" && isLessee && (
                   <>

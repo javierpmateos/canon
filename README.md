@@ -47,6 +47,11 @@ Built solo for the Cardano DevX Hackathon (December 2026).
 - **Default is explicit and curable.** Arrears are automatic. The lessor
   declares default only after the grace period, and the lessee cures it by
   paying everything due. Termination needs a further delay.
+- **Prepayment is the originator's choice.** A lease may let installments be
+  paid ahead at any time, or only from a window before each due date
+  (`prepay_window`, zero = from the due date). The window is only a floor:
+  overdue installments can always be paid. A fixed window also makes the cash
+  flows a buyer of the lessor token acquires predictable.
 - **Payment-path liveness.** No default while the index is stale or unusable,
   nor during a recovery grace after it comes back. A lessee who could not pay
   is never defaulted for it. These are the rules adopted for ERC-8348 in
@@ -151,20 +156,18 @@ components at the end of this file.
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24`](https://preprod.cardanoscan.io/tokenPolicy/0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24) |
-| Canon lease address | [`addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7`](https://preprod.cardanoscan.io/address/addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7) |
+| Canon script hash = lease policy id | [`c960ae7a1ffa6842eff82a3bb29ab713d39a700c323cae74c76f140b`](https://preprod.cardanoscan.io/tokenPolicy/c960ae7a1ffa6842eff82a3bb29ab713d39a700c323cae74c76f140b) |
+| Canon lease address | [`addr_test1wrykptn6rlaxssh0lq4rhv56kufa8xnspseretn5cah3gzc8wnlz5`](https://preprod.cardanoscan.io/address/addr_test1wrykptn6rlaxssh0lq4rhv56kufa8xnspseretn5cah3gzc8wnlz5) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `efa3f1a0…154e` originated (lessee and lessor both sign) | [`38da8e16…9b86`](https://preprod.cardanoscan.io/transaction/38da8e16b6daf2a4c255edee31a5e9982e7c355d9a2037ef3f4417c38ac19b86) |
-| Installment 1 paid | [`2c3e7016…f41e`](https://preprod.cardanoscan.io/transaction/2c3e7016a92d0bc099e6c763d37162b740396dc0fc3ad7c823a7bee988ecf41e) |
-| Installment 2 paid from the CLI; the lease stays active at 2/3 | [`3f62afad…e5cb`](https://preprod.cardanoscan.io/transaction/3f62afad8a1f4e7b9a06bdbf6d08118bc27127a44596bc3311d56f7d4cc5e5cb) |
 
-The validator was redeployed twice: after the independent review (R1, R2)
-and for two-party origination (R5), see [`SECURITY.md`](SECURITY.md). The same
-Settings serve the current validator. The earlier ones, at policies
-`12eb92f7…beec` and `ed2feaca…99e0`, each with a demo lease paid twice, are
-superseded and kept in `deployments/preprod.json` for the record.
+The validator was redeployed three times: after the independent review (R1,
+R2), for two-party origination (R5) and for the prepayment window, see
+[`SECURITY.md`](SECURITY.md). The same Settings serve the current validator.
+The earlier ones, at policies `12eb92f7…beec`, `ed2feaca…99e0` and
+`0fa85c25…4f24`, each with a demo lease paid twice, are superseded and kept in
+`deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
 [`deployments/preprod.json`](deployments/preprod.json). The app in wallet
@@ -172,16 +175,17 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **179 Aiken tests.** 34 cover the paths a real lease takes and the exact
-  edge of every rule. 15 are property-based: each runs on generated cases and
+- **194 Aiken tests.** 34 cover the paths a real lease takes and the exact
+  edge of every rule. 17 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  22 come from two reviews (below). The other 30 are the
-  template's. Aiken's summary reports 1664 checks, because each property
-  counts its 100 generated cases.
+  22 come from two reviews (below). 13 pin the prepayment window, including a
+  late payment that tries to look on time through a wide validity interval.
+  The other 30 are the template's. Aiken's summary reports 1877 checks,
+  because each property counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
   the lessor could set a payout address no ledger output can carry, making
@@ -192,7 +196,7 @@ mode reads this file, so it opens on the deployed protocol.
   covered, each with a test that fails without the fix. See R1–R5 in
   [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
-  and `logic.ak` is weakened in turn (197 mutants), and some test must fail.
+  and `logic.ak` is weakened in turn (204 mutants), and some test must fail.
   Every mutant that compiles is killed except 4, which are equivalent (no
   transaction can tell them apart). See [`SECURITY.md`](SECURITY.md).
 - **Lifecycle fuzzing** (`just security-fuzz-canon`): random leases and random
@@ -201,14 +205,16 @@ mode reads this file, so it opens on the deployed protocol.
   compiled validator. An independent model written from the spec predicts
   every verdict and the lease after it. Default and termination windows are
   sent raw, bypassing the off-chain checks, so the validator alone decides.
-  Every honest payment is paired with tampered ones that must fail, and
+  Every honest payment is paired with tampered ones that must fail, payments
+  aimed before a lease's prepayment window must fail too, and
   token conservation is checked after every step (one state token while the
   lease lives, none after; the lessor token stays one). No disagreement in
-  40 runs (about 450 actions).
+  40 runs (about 500 actions).
 - **Off-chain unit tests**, written as vectors shared with the Aiken tests
   (lease ids, indexation, liveness gate).
 - **Devnet integration test** on Yaci: two parties, the full lifecycle
-  (default → cure → completion → purchase, and default → termination).
+  (default → cure → completion → purchase, and default → termination), with
+  the second lease under a prepayment window.
 - **Browser end-to-end** in demo mode, against the compiled validator.
 
 ## Building with cardano-init
@@ -264,9 +270,16 @@ AI assistants were used during development.
 - **The lessor token as a regulated asset**: an atomic assignment that moves
   the token and the payout together, and transfer rules (CIP-113 programmable
   tokens) for portfolios sold under the CNV's tokenization regime.
-- **A CIP** for on-chain financial leases, following ERC-8348.
+- **A CIP** for on-chain financial leases, following ERC-8348, and the
+  prepayment window proposed back to ERC-8348 ("implementations MAY restrict
+  payment of installments not yet due to a window fixed at origination;
+  overdue installments MUST remain payable").
+- **Early payoff and late fees** as lease terms (today an installment paid
+  ahead is paid in full, with no discount, and there are no late fees).
 - **Agents**: `Pay` is open to anyone, so a servicing agent can pay
-  installments on schedule from a treasury.
+  installments on schedule from a treasury. An MCP server over the off-chain
+  library would let an agent read a lease, quote the indexed installment and
+  the yield, and explain a transaction before the user signs it.
 
 ## License
 

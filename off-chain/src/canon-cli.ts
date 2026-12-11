@@ -107,6 +107,8 @@ async function main() {
         const st = leaseStatus(l.datum, now, s.config);
         console.log(`Lease ${l.datum.leaseId}  ${st.status}  paid ${l.datum.paid}/${l.datum.terms.installments}  ${l.datum.legal.jurisdiction} ${l.datum.legal.assetReference}`);
         console.log(`  at ${l.utxo.input.txHash}#${l.utxo.input.outputIndex}`);
+        if (st.payableFrom !== null && st.payableFrom > now)
+          console.log(`  next installment payable from ${new Date(st.payableFrom).toISOString()} (prepayment window)`);
       }
       return;
     }
@@ -133,6 +135,9 @@ async function main() {
         indexed: true,
         indexTolerance: 30 * day,
         terminationDelay: 30 * day,
+        // Installments payable from 60 days before their due date: the first
+        // two right away, the third a day from now (the window at work).
+        prepayWindow: 60 * day,
       };
       const { built, leaseId } = await canon.originate({
         lesseeKeyHash: keyHash,

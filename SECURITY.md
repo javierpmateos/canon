@@ -12,12 +12,13 @@ the hackathon. It is declared in the README.
 | Properties | Invariants checked on generated cases (aiken-lang/fuzz): every amount, index and window, not just the chosen ones | `on-chain/validators/canon_properties.test.ak` |
 | Differential | Random lifecycles against the compiled validator; an independent model predicts each verdict and the resulting lease | `app/security/canon-lifecycle-fuzz.ts` |
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
+| Prepayment window | Each edge of the window, its interaction with paying late, and a late payment trying to look on time through a wide interval | `on-chain/validators/canon_prepay.test.ak` |
 | Independent review | A separate agent that had not written the code audited the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 179 Aiken tests (164 unit, 15 property-based); the summary
-                        # reports 1664 checks: each property counts its 100 cases
+just test-on-chain     # 194 Aiken tests (177 unit, 17 property-based); the summary
+                        # reports 1877 checks: each property counts its 100 cases
 just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
@@ -29,10 +30,10 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 15 property-based, all pass |
-| Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 86 tampered payments: the validator agreed with the model on every one |
-| Mutation testing, `canon.ak` + `logic.ak` | 197 mutants: 138 killed, 55 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
-| Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 13 for the prepayment window + 17 property-based, all pass |
+| Lifecycle fuzz (seed 20261211, 40 runs) | About 500 actions, 89 tampered payments and 5 payments before their prepayment window: the validator agreed with the model on every one |
+| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
+| Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; a lease with a prepayment window: payment → default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 
 ## What the process found in Canon
@@ -187,6 +188,17 @@ Each one now has a test, and the mutant it let through is now killed.
   they are paid**, with no discount (there is no early payoff). Indexed
   installments are amounts in index units, so paying one early delivers the
   same real value sooner: it does not shift inflation onto the lessor.
+- **Whether installments may be paid ahead is the originator's choice**
+  (`prepay_window`). With a window, installment k is payable only from
+  `due(k) - window`, judged at the validity range's lower bound, so a payment
+  cannot be back-dated into the window. The window is only a floor: overdue
+  installments are always payable, and paying late is never blocked, so a
+  window of zero cannot trap a lessee in arrears. Anything that favours a late
+  payer (the cure) is judged at the upper bound, so a wide validity interval
+  cannot make a late payment look on time
+  (`late_payment_cannot_backdate_via_validity_interval`). Where the lessee is a
+  consumer, local law may grant a right to prepay: such leases should be
+  originated without a window.
 - **While the index is late, payments and the purchase price use the last
   published value** (fail-safe). Defaults wait; whichever side the stale value
   favours, the gap is bounded by the lease's tolerance.
@@ -219,7 +231,7 @@ Each one now has a test, and the mutant it let through is now killed.
 - [x] **Burn semantics.** Closing a lease must burn its state token, or the token could leave the script. *(`attack_purchase_without_burning_state`, `attack_return_without_burning_state`, `attack_terminate_without_burning_state`)*
 - [x] **Addresses taken from redeemers or datums.** Checked to be payable on the ledger. *(R1, `review_set_payout_*`)*
 - [x] **Authorization.** Lessee by credential (key or withdraw-0 script), lessor by token. Each role tried by the other party and by a third party. *(`*_by_third_party`, `attack_set_payout_with_forged_lessor_token`)*
-- [x] **Time.** Each rule uses the bound that cannot be abused: lower for "after", upper for "fresh until" and for recording the default. *(C1, `attack_declare_backdated`, `attack_cure_without_upper_bound`)*
+- [x] **Time.** Each rule uses the bound that cannot be abused: lower for "after" (including the prepayment window), upper for "fresh until", for the cure and for recording the default. *(C1, `attack_declare_backdated`, `attack_cure_without_upper_bound`, `prepay_window_rejects_an_open_lower_bound`, `late_payment_cannot_backdate_via_validity_interval`)*
 - [x] **Reference inputs.** Settings identified by policy **and** name from validator parameters, read from `reference_inputs` only. *(`attack_*_fake_settings`, `attack_pay_indexed_settings_as_spent_input`)*
 - [x] **Governance delays.** Index changes go through propose/apply. Pausing only blocks new leases.
 - [x] **Unhandled purposes.** `else` fails. *(`attack_other_purpose`)*

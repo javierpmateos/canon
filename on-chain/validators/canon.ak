@@ -156,6 +156,7 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
         }
         and {
           next <= terms.installments,
+          logic.payable_now(terms, next, self.validity_range),
           logic.paid_to(self.outputs, lease.payout, terms, amount, own_ref),
           continues_as(
             LeaseDatum {

@@ -144,6 +144,7 @@ async function attempt(build: () => Promise<{ tx: string }>): Promise<Verdict> {
 const failures: string[] = [];
 const stats: Record<string, { accepted: number; rejected: number }> = {};
 let tampers = 0;
+let earlyPays = 0;
 const count = (action: string, ok: boolean) => {
   stats[action] ??= { accepted: 0, rejected: 0 };
   stats[action][ok ? "accepted" : "rejected"]++;
@@ -203,6 +204,8 @@ async function run(r: number) {
     indexed: rnd() < 0.6,
     indexTolerance: tolMs,
     terminationDelay: int(1, 3_600) * SEC,
+    // Prepayment policy: any time, or a window (0 = only from the due date).
+    prepayWindow: rnd() < 0.4 ? null : pick([0, int(1, 120) * SEC, period, int(1, 999)]),
   };
   const deposit = ada(int(3, 20));
   let leaseId = "";
@@ -320,10 +323,21 @@ async function run(r: number) {
         : action === "terminate"
           ? [...(m.declared !== null ? [m.declared + m.terms.terminationDelay, m.declared + m.terms.terminationDelay] : []), ...liveness]
           : action === "pay"
-            ? [due(m, m.paid + 1), due(m, m.paid + 2), due(m, m.paid + 1) + m.terms.grace]
+            ? [
+                due(m, m.paid + 1),
+                due(m, m.paid + 2),
+                due(m, m.paid + 1) + m.terms.grace,
+                ...(m.terms.prepayWindow != null
+                  ? [due(m, m.paid + 1) - m.terms.prepayWindow, due(m, m.paid + 1) - m.terms.prepayWindow - int(1, 600) * SEC]
+                  : []),
+              ]
             : [];
-    const target =
-      edges.length && rnd() < 0.85
+    // A payment while its prepayment window is still closed: stay before it.
+    const opensAt = m.terms.prepayWindow != null ? due(m, m.paid + 1) - m.terms.prepayWindow : null;
+    const early = action === "pay" && opensAt !== null && opensAt - T > 2 * SEC && rnd() < 0.5;
+    const target = early
+      ? T + int(0, Math.floor((opensAt! - T) / SEC) - 2) * SEC
+      : edges.length && rnd() < 0.85
         ? pick(edges) + pick([-2 * SEC, -SEC, -1, 0, 0, 1, SEC, 2 * SEC])
         : T + int(1, Math.floor(m.terms.period / SEC)) * SEC;
     // The clock only moves forward: an edge already behind is a short step.
@@ -374,6 +388,24 @@ async function run(r: number) {
       }
       const amount = amountDue(m, m.terms.installment);
       const next = m.paid + 1;
+
+      // Prepayment window: the script judges the slot-aligned lower bound.
+      const opens = m.terms.prepayWindow == null ? null : due(m, next) - m.terms.prepayWindow;
+      if (opens !== null && Math.floor(T / SEC) * SEC < opens) {
+        // Too early: bypass the builder's own check so the validator decides.
+        const g = asLessee as unknown as { checkPayable: (...a: unknown[]) => void };
+        const honestCheck = g.checkPayable.bind(asLessee);
+        g.checkPayable = () => {};
+        const early = await attempt(() => asLessee.pay(l, T));
+        g.checkPayable = honestCheck;
+        count("pay", false);
+        earlyPays++;
+        if (early.ok) {
+          fail(`${where(step, what)}: payment of installment ${next} before its prepayment window was ACCEPTED`);
+          return;
+        }
+        continue;
+      }
 
       // Tampered variants first: each must be rejected by the validator.
       const tamper = pick(["cure-flip", "skip", "short"] as const);
@@ -485,6 +517,7 @@ for (let r = 1; r <= RUNS; r++) {
 console.log("");
 for (const [a, n] of Object.entries(stats)) console.log(`  ${a.padEnd(10)} ${String(n.accepted).padStart(4)} accepted  ${String(n.rejected).padStart(4)} rejected`);
 console.log(`  tampered payments: ${tampers}, all must be rejected`);
+console.log(`  payments before their prepayment window: ${earlyPays}, all must be rejected`);
 console.log(`  ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 if (failures.length) {
   console.log(`\n✗ ${failures.length} disagreement(s) between the model and the validator`);
