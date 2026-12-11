@@ -12,8 +12,7 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "@fontsource/bricolage-grotesque/400.css";
 import "@fontsource/bricolage-grotesque/700.css";
 import "@fontsource/bricolage-grotesque/800.css";
-// Ouroboros: Bitcount + Hubot Sans + Kode Mono
-import "@fontsource-variable/bitcount-prop-single/full.css";
+// Ouroboros: Hubot Sans + Kode Mono
 import "@fontsource-variable/hubot-sans/wdth.css";
 import "@fontsource-variable/kode-mono/index.css";
 

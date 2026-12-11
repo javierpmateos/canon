@@ -1,11 +1,11 @@
 /* ============================================================
-   OUROBOROS — tipografía elegida: "Bit"
-   Bitcount (píxeles variables, 2025) para títulos y saldo,
-   Hubot Sans para texto, Kode Mono para números y hashes.
+   OUROBOROS — tipografía
+   Hubot Sans (ancha y en negrita) para títulos y saldo, la misma
+   familia en ancho normal para texto, Kode Mono para números y hashes.
    ============================================================ */
 
 :root[data-theme="ouroboros"] {
-  --font-display: "Bitcount Prop Single Variable", system-ui, sans-serif;
+  --font-display: "Hubot Sans Variable", system-ui, sans-serif;
   --font-body: "Hubot Sans Variable", system-ui, sans-serif;
   --font-mono: "Kode Mono Variable", ui-monospace, monospace;
   --h2-size: 1.05rem;
@@ -13,7 +13,9 @@
   --h2-tracking: 0.1em;
 }
 [data-theme="ouroboros"] :is(.brand h1, .connect-hero h2, .cc-title, .bal-num) {
-  font-weight: 600;
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: -0.01em;
 }
 [data-theme="ouroboros"] .brand h1 {
   font-size: 1.9rem;
