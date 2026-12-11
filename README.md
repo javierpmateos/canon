@@ -65,10 +65,10 @@ just frontend    # web app on http://localhost:5173 (see below)
 Three modes:
 - **Demo**: a simulated chain in the browser running the real validator. No keys needed.
 - **Devnet**: needs a running Yaci devnet.
-- **Wallet (preprod)**: a CIP-30 wallet (Eternl, Lace…) against the deployed contracts. Put a Blockfrost preprod key in `app/.env`:
+- **Wallet (preprod)**: a CIP-30 wallet (Eternl, Lace…) against the deployed contracts. Put a preprod provider key in `app/.env`, either Demeter's Blockfrost-compatible port (recommended by the organizers) or Blockfrost:
 
 ```bash
-BLOCKFROST_PROJECT_ID=preprodXXXXXXXX   # or DEMETER_API_KEY=… for Demeter
+DEMETER_API_KEY=blockfrostXXXXXXXX      # or BLOCKFROST_PROJECT_ID=preprodXXXXXXXX
 ```
 
 The key stays on your machine: the dev server proxies chain queries, and the browser never sees it.
@@ -86,12 +86,16 @@ just status          # index, settings and leases on chain
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | _filled in after deployment_ |
-| Canon lease address | _filled in after deployment_ |
-| Canon Settings policy id | _filled in after deployment_ |
+| Canon script hash = lease policy id | [`12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec`](https://preprod.cardanoscan.io/tokenPolicy/12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec) |
+| Canon lease address | [`addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw`](https://preprod.cardanoscan.io/address/addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw) |
+| Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
+| Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
+| Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
+| Demo lease `31996a9d…1eab` originated | [`da91f04b…d004`](https://preprod.cardanoscan.io/transaction/da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004) |
 
-Full details (Settings reference UTxO, launch transaction) are in
-[`deployments/preprod.json`](deployments/preprod.json).
+Full details (Settings seed UTxO, admin key hash) are in
+[`deployments/preprod.json`](deployments/preprod.json). The app in wallet
+mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 

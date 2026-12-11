@@ -1,0 +1,25 @@
+{
+  "network": "preprod",
+  "settings": {
+    "seedUtxo": {
+      "txHash": "6b71f1f9dc76bfc56c81399ab8b2c206a39029358b2662cddd44a6f8580ddb99",
+      "outputIndex": 0
+    },
+    "authKeyHash": "8ee17083c78f56c44aec5100112a0e929282c3e0cdb4564dc32da317",
+    "applyDelay": 0,
+    "policyId": "96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2",
+    "tokenName": "73657474696e6773",
+    "address": "addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug",
+    "launchTx": "a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9"
+  },
+  "canon": {
+    "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
+    "policyId": "12eb92f7b83340025fa3827fe74fddfe927efef410c8e73753c2beec"
+  },
+  "demoLeases": [
+    {
+      "leaseId": "31996a9db0d032206d19c60db2ef6e7c0c792e8706f9cb70e57b1eab",
+      "originateTx": "da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004"
+    }
+  ]
+}
