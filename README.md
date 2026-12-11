@@ -245,4 +245,4 @@ AI assistants were used during development.
 
 ## License
 
-Apache-2.0 (declared in `on-chain/aiken.toml`).
+Apache-2.0, see [`LICENSE`](LICENSE). Pre-existing components keep their own licenses.
