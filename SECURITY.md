@@ -14,7 +14,8 @@ the hackathon. It is declared in the README.
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 157 Aiken tests (142 unit, 15 property-based)
+just test-on-chain     # 157 Aiken tests (142 unit, 15 property-based); the summary
+                        # reports 1642 checks: each property counts its 100 cases
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
 ```

@@ -109,7 +109,8 @@ mode reads this file, so it opens on the deployed protocol.
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  The other 30 are the template's.
+  The other 30 are the template's. Aiken's summary reports 1642 checks,
+  because each property counts its 100 generated cases.
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
   and `logic.ak` is weakened in turn (165 mutants), and some test must fail.
   Every mutant that compiles is killed except 3, which are equivalent (no
