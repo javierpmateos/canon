@@ -41,6 +41,24 @@ export type Anatomy = {
   sizeBytes: number;
 };
 
+/**
+ * Readable token name. Canon lease tokens (0x00/0x01 ++ 28-byte lease id) get
+ * their role and a short id; other names show as text when printable, and long
+ * binary names are shortened so they never break the layout.
+ */
+export function tokenLabel(name: string): string {
+  if (!name) return "(sin nombre)";
+  if (name.length === 58 && (name.startsWith("00") || name.startsWith("01"))) {
+    const id = name.slice(2);
+    return `${name.startsWith("00") ? "dador" : "estado"} ${id.slice(0, 6)}…${id.slice(-4)}`;
+  }
+  const text = hexToUtf8(name);
+  // eslint-disable-next-line no-control-regex
+  const printable = text !== name && !/[\u0000-\u001f\u007f-\u009f\ufffd]/.test(text);
+  if (printable && text.length <= 24) return text;
+  return name.length > 16 ? `${name.slice(0, 8)}…${name.slice(-4)}` : name;
+}
+
 const PURPOSES: ScriptRun["purpose"][] = ["gasto", "acuñación", "certificado", "retiro", "voto", "propuesta"];
 
 function tokensFromMap(map: Map<string, bigint> | undefined): TokenAmount[] {
@@ -48,7 +66,7 @@ function tokensFromMap(map: Map<string, bigint> | undefined): TokenAmount[] {
   return [...map.entries()].map(([assetId, qty]) => {
     const policy = assetId.slice(0, 56);
     const name = assetId.slice(56);
-    return { policy, name, label: name ? hexToUtf8(name) : "(sin nombre)", qty };
+    return { policy, name, label: tokenLabel(name), qty };
   });
 }
 
@@ -67,7 +85,7 @@ function resolvedOf(u: UTxO): AnatomyInput["resolved"] {
     .map((a) => ({
       policy: a.unit.slice(0, 56),
       name: a.unit.slice(56),
-      label: a.unit.length > 56 ? hexToUtf8(a.unit.slice(56)) : "(sin nombre)",
+      label: tokenLabel(a.unit.slice(56)),
       qty: BigInt(a.quantity),
     }));
   return { address: u.output.address, isScript: isScriptAddress(u.output.address), lovelace, tokens };

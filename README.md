@@ -92,6 +92,7 @@ just status          # index, settings and leases on chain
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
 | Demo lease `31996a9d…1eab` originated | [`da91f04b…d004`](https://preprod.cardanoscan.io/transaction/da91f04b3dc11c0012694f0819d2564e7713ed7f10e09fb914499d59ff5cd004) |
+| Demo lease: installment 1 paid | [`f1c15212…c0e7`](https://preprod.cardanoscan.io/transaction/f1c15212d9dddba39eae1d8a413a57dd2dc57b2234dbce5a88c32e4a8e02c0e7) |
 
 Full details (Settings seed UTxO, admin key hash) are in
 [`deployments/preprod.json`](deployments/preprod.json). The app in wallet
