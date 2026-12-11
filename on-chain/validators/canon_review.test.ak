@@ -1,3 +1,4 @@
+use aiken/collection/list
 // Regression tests from an independent review of the validator.
 //
 // The review was run by a separate agent that had not written the code, with
@@ -23,9 +24,8 @@ use cardano/address.{
   with_delegation_key,
 }
 use cardano/assets.{add, from_lovelace}
-use aiken/collection/list
 use cardano/transaction.{
-  InlineDatum, Input, Output, OutputReference, Transaction, placeholder,
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, placeholder,
 }
 
 fn spend_at(
@@ -63,11 +63,10 @@ fn originate_paying(payout: Address) -> Bool {
   let d = LeaseDatum { ..lease(terms(False), 0), payout }
   let base = originate_tx(d)
   expect [lease_out, lessor_out] = base.outputs
-  let signer =
-    when payout.payment_credential is {
-      VerificationKey(k) -> [k]
-      Script(_) -> []
-    }
+  let signer = when payout.payment_credential is {
+    VerificationKey(k) -> [k]
+    Script(_) -> []
+  }
   mint(
     Originate { seed: seed() },
     Transaction {
@@ -178,6 +177,29 @@ test two_party_without_the_lessors_signature() fail {
 // The 9.4 scenario: payments named to the lessor, token kept by the lessee.
 test two_party_lessee_keeps_the_lessor_token() fail {
   originate_signed(key_address(lessee_key), [lessee_key, lessor_key])
+}
+
+// The lessee pays the lessor something, so an output does reach the lessor's
+// key, but keeps the lessor token: the token itself must go to that key.
+test two_party_lessor_paid_but_token_kept() fail {
+  let base = originate_tx(lease(terms(False), 0))
+  expect [lease_out, lessor_out] = base.outputs
+  mint(
+    Originate { seed: seed() },
+    Transaction {
+      ..base,
+      outputs: [
+        lease_out,
+        Output { ..lessor_out, address: key_address(lessee_key) },
+        Output {
+          address: key_address(lessor_key),
+          value: from_lovelace(2_000_000),
+          datum: NoDatum,
+          reference_script: None,
+        },
+      ],
+    },
+  )
 }
 
 test two_party_lessor_token_to_a_third_key() fail {

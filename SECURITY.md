@@ -16,8 +16,8 @@ the hackathon. It is declared in the README.
 | Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 178 Aiken tests (163 unit, 15 property-based); the summary
-                        # reports 1663 checks: each property counts its 100 cases
+just test-on-chain     # 179 Aiken tests (164 unit, 15 property-based); the summary
+                        # reports 1664 checks: each property counts its 100 cases
 just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
@@ -29,9 +29,9 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 21 from the two reviews + 15 property-based, all pass |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 15 property-based, all pass |
 | Lifecycle fuzz (seed 20261211, 40 runs) | About 450 actions and 86 tampered payments: the validator agreed with the model on every one |
-| Mutation testing, `canon.ak` + `logic.ak` | 180 mutants: 132 killed, 45 do not compile, **3 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
+| Mutation testing, `canon.ak` + `logic.ak` | 197 mutants: 138 killed, 55 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 
@@ -88,7 +88,10 @@ Tests: `two_party_without_the_lessors_signature`,
 `two_party_originate_paying_a_script`, and the accepted cases
 `two_party_lessor_signs_and_holds_the_token`,
 `two_party_lessor_token_to_the_same_key_other_stake`,
-`two_party_lessee_is_its_own_lessor`. The first four fail without the rule.
+`two_party_lessee_is_its_own_lessor`. The first four fail without the rule;
+`two_party_lessor_paid_but_token_kept` (an output reaches the lessor's key,
+but the token goes elsewhere) was added when mutation testing showed that
+part of the rule unguarded.
 
 **C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
 of the index was judged at the window's lower bound. A lessor could build a
@@ -144,6 +147,10 @@ Each one now has a test, and the mutant it let through is now killed.
 - `canon.ak` Originate, `state == state_name(id)` → `True`. The lease output is
   found by the state token `0x01 ++ id`. If the minted state token had another
   name, no output would hold that token and the transaction fails anyway.
+- `canon.ak` Originate, `quantity_of(out.value, policy_id, lessor) == 0` →
+  `True` (the R2 check). Since two-party origination (R5), the one lessor
+  token minted must sit at the signing lessor's key address, never at the
+  script, so this check is now redundant. It stays as a second line.
 - `canon.ak` Burn, `quantity < 0` → `<= 0` and `< 1`. The ledger never puts a
   zero quantity in a transaction's mint field, so these accept the same
   transactions.

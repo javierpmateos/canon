@@ -156,7 +156,7 @@ components at the end of this file.
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-DEMO_ROWS
+| Demo lease `efa3f1a0…154e` originated (lessee and lessor both sign) | [`38da8e16…9b86`](https://preprod.cardanoscan.io/transaction/38da8e16b6daf2a4c255edee31a5e9982e7c355d9a2037ef3f4417c38ac19b86) |
 
 The validator was redeployed twice: after the independent review (R1, R2)
 and for two-party origination (R5), see [`SECURITY.md`](SECURITY.md). The same
@@ -170,15 +170,15 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **178 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **179 Aiken tests.** 34 cover the paths a real lease takes and the exact
   edge of every rule. 15 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  21 come from two reviews (below). The other 30 are the
-  template's. Aiken's summary reports 1663 checks, because each property
+  22 come from two reviews (below). The other 30 are the
+  template's. Aiken's summary reports 1664 checks, because each property
   counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
@@ -190,8 +190,8 @@ mode reads this file, so it opens on the deployed protocol.
   covered, each with a test that fails without the fix. See R1–R5 in
   [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
-  and `logic.ak` is weakened in turn (180 mutants), and some test must fail.
-  Every mutant that compiles is killed except 3, which are equivalent (no
+  and `logic.ak` is weakened in turn (197 mutants), and some test must fail.
+  Every mutant that compiles is killed except 4, which are equivalent (no
   transaction can tell them apart). See [`SECURITY.md`](SECURITY.md).
 - **Lifecycle fuzzing** (`just security-fuzz-canon`): random leases and random
   sequences of payments, defaults, terminations, purchases, returns and index

@@ -725,9 +725,19 @@ test attack_originate_with_zero_index() fail {
 test attack_originate_lessor_token_foreign_name() fail {
   let other = logic.lease_id(other_ref())
   let tx = originate_tx(fixed())
+  expect [lease_out, lessor_out] = tx.outputs
+  // Everything else consistent: the forged token goes to the signing lessor.
   originate(
     Transaction {
       ..tx,
+      outputs: [
+        lease_out,
+        Output {
+          ..lessor_out,
+          value: from_lovelace(2_000_000)
+            |> add(policy, logic.lessor_name(other), 1),
+        },
+      ],
       mint: from_asset(policy, logic.lessor_name(other), 1)
         |> add(policy, logic.state_name(id()), 1),
     },

@@ -16,7 +16,12 @@
     "scriptAddress": "addr_test1wq86shp9wfraav9v0uscytq0rpznaygk97n7uks8p7557fq8fveh7",
     "policyId": "0fa85c257247deb0ac7f21822c0f18453e91162fa7ee5a070fa94f24"
   },
-  "demoLeases": [],
+  "demoLeases": [
+    {
+      "leaseId": "efa3f1a0b7a83b1ceb8661eae87cc34b9975f2d4bc6b2487d8c7154e",
+      "originateTx": "38da8e16b6daf2a4c255edee31a5e9982e7c355d9a2037ef3f4417c38ac19b86"
+    }
+  ],
   "supersededCanon": [
     {
       "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
@@ -38,7 +43,7 @@
           "originateTx": "3c6fa848c7a012b28ac41b96e06c3a9c27e4dc9f2d4511ab5a5a892592148b9b"
         }
       ],
-      "note": "Canon after the first review (R1\u2013R4), before two-party origination (SECURITY.md R5). Superseded: the same Settings serve the current validator."
+      "note": "Canon after the first review (R1–R4), before two-party origination (SECURITY.md R5). Superseded: the same Settings serve the current validator."
     }
   ]
 }
