@@ -209,6 +209,29 @@ mode reads this file, so it opens on the deployed protocol.
   (default → cure → completion → purchase, and default → termination).
 - **Browser end-to-end** in demo mode, against the compiled validator.
 
+## Building with cardano-init
+
+I wrote ERC-8348, the financial-lease standard for Ethereum, and rebuilt it
+natively on Cardano in three days on the hackathon's tooling. Notes for the
+people who make it:
+
+- **What carried the build.** The `cardano-init` scaffold (blueprint as the
+  on-chain/off-chain contract, `.env` as the seam, `just` recipes per
+  component) let each part be built and tested on its own. The throwaway Yaci
+  devnet made a real end-to-end test cheap. `AGENTS.md` kept AI-assisted work
+  inside the scaffold's rules. contracts-library Settings gave Canon its index
+  and origination switch without writing an admin contract.
+- **Version pair.** The scaffold pins `contracts-library-aiken` v0.1.0 with
+  `@contracts-library/meshjs` 0.2.0, while the library releases both at the
+  same version. It works for Settings today; a matching pair would avoid the
+  question (see [`SECURITY.md`](SECURITY.md), *Versions*).
+- **Devnet faucet.** Two integration tests topping up at once made the faucet
+  fail ("Topup failed"). Running test files one at a time and retrying each
+  top-up fixed it.
+- **Template gift card.** Running the security suite on it found two ways to
+  lose funds permanently (T-F1, T-F2 in [`SECURITY.md`](SECURITY.md)), each
+  with a test. Worth fixing before someone copies the pattern.
+
 ## Pre-existing components
 
 Declared as the rules ask. Everything under `on-chain/lib/canon`,
