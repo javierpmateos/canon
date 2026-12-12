@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { installedWallets, type InstalledWallet, type Mode } from "../chain/session";
 import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
+import { Faq, Simulator, Stats, Trust } from "./Landing";
 
 /** A one-minute explainer (1080p), one file per language (public/video). */
 const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
@@ -116,6 +117,9 @@ export function Connect({
         </div>
       </div>
       {error && <p className="connect-error">{error}</p>}
+      <Stats />
+      <Simulator />
+      <Trust />
       <section className="roadmap" aria-labelledby="roadmap-title">
         <h3 id="roadmap-title">{t("road.title")}</h3>
         <div className="road-cols">
@@ -135,6 +139,7 @@ export function Connect({
           ))}
         </div>
       </section>
+      <Faq />
     </section>
   );
 }
