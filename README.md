@@ -136,7 +136,11 @@ server over the deployed protocol: an agent can list leases, read one with its
 schedule at today's index, price the lessor token (IRR) and explain the rules
 to a user before they sign. It never signs or submits. `just mcp-http` serves
 it over HTTP, `render.yaml` hosts it for free, and `just test-mcp` tests every
-tool. See [`mcp/README.md`](mcp/README.md).
+tool. **It is live, reading preprod:** connect any MCP client to
+`https://canon-mcp-urmd.onrender.com/mcp` (for example
+`claude mcp add --transport http canon https://canon-mcp-urmd.onrender.com/mcp`). The free service
+sleeps when idle, so the first call can take about a minute. See
+[`mcp/README.md`](mcp/README.md).
 
 ### Repository layout
 

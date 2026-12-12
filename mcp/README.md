@@ -45,6 +45,12 @@ Claude Desktop (`claude_desktop_config.json`):
 
 ## Hosted
 
+**Live, reading preprod:** `https://canon-mcp-urmd.onrender.com/mcp`
+
+```bash
+claude mcp add --transport http canon https://canon-mcp-urmd.onrender.com/mcp
+```
+
 `render.yaml` at the repository root deploys it as a free Render web service:
 New > Blueprint, pick the repository, and enter a preprod `DEMETER_API_KEY`.
 Agents then connect to `https://<service>.onrender.com/mcp` (Streamable HTTP,
