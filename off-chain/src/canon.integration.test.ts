@@ -44,7 +44,7 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
 }
 
 (canRun ? describe : describe.skip)("Canon lease lifecycle on a Yaci devnet", () => {
-  it("originates, defaults, cures, completes, purchases — and terminates a second lease", async () => {
+  it("originates, defaults, cures, completes, purchases — terminates a second lease, and charges a late fee then expires a third", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     async function party() {
@@ -176,5 +176,28 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
     await poll("termination delay elapsed", () => chainTime(provider), (t) => t >= terminableFrom + 1_000, waitS);
     await waitForTx(provider, await signAndSubmit(await asLessor.terminate(lease2!, await chainTime(provider))));
     await poll("second lease terminated", () => asLessor.lease(orig2.leaseId), (l) => l === undefined);
+
+    // A third lease with a late fee and a deadline for the purchase option:
+    // its only installment is already past the grace, so paying it owes the
+    // fee; once paid, the option has lapsed (window 0) and the lessor closes it.
+    const orig3 = await asLessee.originate({
+      lesseeKeyHash: lessee.keyHash,
+      lessorAddress: lessor.address,
+      terms: { ...terms, indexed: false, installments: 1, lateFee: 3_000_000n, optionWindow: 0 },
+      legal: { ...legal, assetReference: "tractor-0003" },
+      deposit: 30_000_000n,
+    });
+    await orig3.built.sign({ signers: lessor.wallet });
+    await waitForTx(provider, await signAndSubmit(orig3.built));
+    let lease3 = await poll("third lease originated", () => asLessor.lease(orig3.leaseId), (l) => l !== undefined);
+    expect(lease3!.datum.terms.lateFee).toBe(3_000_000n);
+    expect(await asLessee.amountDue(lease3!, "installment", await chainTime(provider))).toBe(23_000_000n);
+    // The lessor cannot close it while the installment is unpaid.
+    await expect(asLessor.expire(lease3!, await chainTime(provider))).rejects.toThrow("unpaid");
+    await waitForTx(provider, await signAndSubmit(await asLessee.pay(lease3!, await chainTime(provider))));
+    lease3 = await poll("late installment paid", () => asLessor.lease(orig3.leaseId), (l) => l?.datum.paid === 1);
+    expect(leaseStatus(lease3!.datum, await chainTime(provider)).expirableFrom).not.toBeNull();
+    await waitForTx(provider, await signAndSubmit(await asLessor.expire(lease3!, await chainTime(provider))));
+    await poll("third lease closed after the option lapsed", () => asLessor.lease(orig3.leaseId), (l) => l === undefined);
   }, 600_000);
 });

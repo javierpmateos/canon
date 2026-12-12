@@ -69,6 +69,7 @@ export function canonApi(s: Session, deployment: SettingsDeployment) {
     returnLease: async (l: Lease) => (await contract.returnLease(l)).tx,
     declareDefault: async (l: Lease) => (await contract.declareDefault(l, await now())).tx,
     terminate: async (l: Lease) => (await contract.terminate(l, await now())).tx,
+    expire: async (l: Lease) => (await contract.expire(l, await now())).tx,
     setPayout: async (l: Lease, payout: string) => (await contract.setPayout(l, payout)).tx,
 
     proposeIndex: async (current: CanonConfig, index: bigint) => {

@@ -13,19 +13,10 @@
     "launchTx": "a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9"
   },
   "canon": {
-    "scriptAddress": "addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0",
-    "policyId": "7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0"
+    "scriptAddress": "addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx",
+    "policyId": "2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749"
   },
-  "demoLeases": [
-    {
-      "leaseId": "10432954bcfa80c150c88cfdbf02a0c6d291a4712a75fdb19db46aa6",
-      "originateTx": "19ef1386ea8c1042dafd5b0507e40f781d1e1492ce102940c712e613f7097ea6",
-      "payments": [
-        "27a08bfd6514fdad0c683ec486c998dbff5714428cf89e14574139ad355bb433",
-        "a5099183038ba784094e314a65e679a1651d566f53fa95fa75348f3fe2f1173c"
-      ]
-    }
-  ],
+  "demoLeases": [],
   "supersededCanon": [
     {
       "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
@@ -78,6 +69,21 @@
         }
       ],
       "note": "Canon with two-party origination and the prepayment window, before R6 (SECURITY.md). Superseded: the same Settings serve the current validator."
+    },
+    {
+      "scriptAddress": "addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0",
+      "policyId": "7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0",
+      "demoLeases": [
+        {
+          "leaseId": "10432954bcfa80c150c88cfdbf02a0c6d291a4712a75fdb19db46aa6",
+          "originateTx": "19ef1386ea8c1042dafd5b0507e40f781d1e1492ce102940c712e613f7097ea6",
+          "payments": [
+            "27a08bfd6514fdad0c683ec486c998dbff5714428cf89e14574139ad355bb433",
+            "a5099183038ba784094e314a65e679a1651d566f53fa95fa75348f3fe2f1173c"
+          ]
+        }
+      ],
+      "note": "Canon after R6, before the late fee and the purchase-option deadline. Superseded: the same Settings serve the current validator."
     }
   ]
 }

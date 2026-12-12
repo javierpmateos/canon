@@ -88,3 +88,7 @@ canon-pay lease: _install
 # Exercise the purchase option of a fully paid lease.
 canon-purchase lease: _install
     npx tsx src/canon-cli.ts purchase {{lease}}
+
+# Close a fully paid lease whose purchase option lapsed (lessor; keeps the deposit).
+canon-expire lease: _install
+    npx tsx src/canon-cli.ts expire {{lease}}

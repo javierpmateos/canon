@@ -62,6 +62,13 @@ export type LeaseTerms = {
   /** Prepayment policy: null or absent = any installment may be paid at any
    * time; `w` (ms, >= 0) = installment k may be paid from `due(k) - w` on. */
   prepayWindow?: number | null;
+  /** Late fee before indexation, owed with an installment paid after its
+   * grace period (absent = 0, no fee). */
+  lateFee?: bigint;
+  /** Purchase-option deadline: null or absent = none; `w` (ms, >= 0) = from
+   * `w` after the last due date the lessor may close a fully paid lease the
+   * lessee neither bought nor returned (Expire), keeping the deposit. */
+  optionWindow?: number | null;
 };
 
 export type LegalRef = {
@@ -123,6 +130,15 @@ export function keyHashOfAddress(address: string): string | null {
 
 export const dueAt = (terms: LeaseTerms, k: number) => terms.firstDue + (k - 1) * terms.period;
 
+/** From when installment `k` owes the late fee: strictly after this time
+ * (judged at the transaction's upper bound), or null without a late fee. */
+export const lateAfter = (terms: LeaseTerms, k: number): number | null =>
+  (terms.lateFee ?? 0n) > 0n ? dueAt(terms, k) + terms.grace : null;
+
+/** When the lessor may close a fully paid lease (strictly after), or null. */
+export const optionLapsesAt = (terms: LeaseTerms): number | null =>
+  terms.optionWindow == null ? null : dueAt(terms, terms.installments) + terms.optionWindow;
+
 /** Earliest time installment `k` may be paid, or null if it may be paid any time. */
 export const payableFrom = (terms: LeaseTerms, k: number): number | null =>
   terms.prepayWindow == null ? null : dueAt(terms, k) - terms.prepayWindow;
@@ -170,10 +186,25 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
   blockedByIndex: boolean;
   /** Earliest time the next installment may be paid (null: any time). */
   payableFrom: number | null;
+  /** The next installment owes the late fee if paid after this time (null: no fee). */
+  lateAfter: number | null;
+  /** Fully paid: earliest time the lessor may close it (Expire), or null. */
+  expirableFrom: number | null;
 } {
   const { terms } = d;
   if (d.paid >= terms.installments) {
-    return { status: "completed", nextDue: null, overdue: 0, defaultableFrom: null, terminableFrom: null, blockedByIndex: false, payableFrom: null };
+    const lapse = optionLapsesAt(terms);
+    return {
+      status: "completed",
+      nextDue: null,
+      overdue: 0,
+      defaultableFrom: null,
+      terminableFrom: null,
+      blockedByIndex: false,
+      payableFrom: null,
+      lateAfter: null,
+      expirableFrom: lapse === null ? null : firstSlotAfter(lapse),
+    };
   }
   const gate = terms.indexed && config ? indexGate(config, terms.indexTolerance) : null;
   const gated = (t: number) => (gate ? Math.max(t, firstSlotFrom(gate.from)) : t);
@@ -194,6 +225,8 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
       const p = payableFrom(terms, d.paid + 1);
       return p === null ? null : firstSlotFrom(p);
     })(),
+    lateAfter: lateAfter(terms, d.paid + 1),
+    expirableFrom: null,
   };
 }
 
@@ -230,6 +263,8 @@ export function leaseDatumData(d: LeaseDatum): Data {
       BigInt(t.indexTolerance),
       BigInt(t.terminationDelay),
       option(t.prepayWindow == null ? null : BigInt(t.prepayWindow)),
+      t.lateFee ?? 0n,
+      option(t.optionWindow == null ? null : BigInt(t.optionWindow)),
     ]),
     mConStr0([d.legal.agreementHash, hexOf(d.legal.jurisdiction), hexOf(d.legal.assetReference)]),
     d.originIndex,
@@ -269,6 +304,8 @@ export function decodeLeaseDatum(cbor: string, networkId: number): LeaseDatum {
       indexTolerance: Number(int(t[9])),
       terminationDelay: Number(int(t[10])),
       prepayWindow: c(t[11]) === 0 ? Number(int(t[11]!.fields![0])) : null,
+      lateFee: int(t[12]),
+      optionWindow: c(t[13]) === 0 ? Number(int(t[13]!.fields![0])) : null,
     },
     legal: { agreementHash: bytes(l[0]), jurisdiction: textOf(bytes(l[1])), assetReference: textOf(bytes(l[2])) },
     originIndex: int(originIndex),
@@ -287,6 +324,7 @@ const Return = mConStr(2, []);
 const DeclareDefault = mConStr(3, []);
 const Terminate = mConStr(4, []);
 const SetPayout = (payout: string) => mConStr(5, [addressData(payout)]);
+const Expire = mConStr(6, []);
 
 // ------------------------------------------------------------------ contract
 
@@ -486,12 +524,18 @@ export class CanonContract {
     return mint.plutus({ script: this.script, redeemer: { data: Burn }, assets: { [stateName(leaseId)]: -1n } });
   }
 
-  /** Amount due for the next installment (or the purchase price). */
-  async amountDue(lease: Lease, what: "installment" | "purchase" = "installment"): Promise<bigint> {
-    const t = lease.datum.terms;
+  /** Amount due for the next installment (or the purchase price). With
+   * `until`, the upper bound of the paying transaction: an installment paid
+   * after its grace period also owes the late fee, indexed like it. */
+  async amountDue(lease: Lease, what: "installment" | "purchase" = "installment", until?: number): Promise<bigint> {
+    const d = lease.datum;
+    const t = d.terms;
     const base = what === "installment" ? t.installment : t.purchasePrice;
-    if (!t.indexed) return base;
-    return indexedAmount(base, t, lease.datum.originIndex, (await this.indexNow()).index);
+    const late = what === "installment" ? lateAfter(t, d.paid + 1) : null;
+    const fee = late !== null && until !== undefined && until > late ? (t.lateFee ?? 0n) : 0n;
+    if (!t.indexed) return base + fee;
+    const index = (await this.indexNow()).index;
+    return indexedAmount(base, t, d.originIndex, index) + indexedAmount(fee, t, d.originIndex, index);
   }
 
   /** Pay the next installment. Anyone may pay. `now` = chain time (ms). */
@@ -506,18 +550,24 @@ export class CanonContract {
     const opens = payableFrom(d.terms, next);
     this.checkPayable(opens, now, next);
     let declared = d.defaultDeclaredAt;
-    if (declared !== null) {
-      // The script judges "everything due" at the upper bound, so when this
-      // payment catches up, close the window before the next due date: a wide
-      // window would make a valid cure look like it is still behind.
-      const nextDue = next < d.terms.installments ? dueAt(d.terms, next + 1) : Infinity;
-      const w = nextDue - now > 60_000 && nextDue - now < 300_000 ? this.window(now, nextDue - now) : this.window(now);
+    // The window's upper bound decides both the cure and the late fee.
+    let span = 300_000;
+    // The script judges "everything due" at the upper bound, so when this
+    // payment catches up, close the window before the next due date: a wide
+    // window would make a valid cure look like it is still behind.
+    const nextDue = next < d.terms.installments ? dueAt(d.terms, next + 1) : Infinity;
+    if (declared !== null && nextDue - now > 60_000 && nextDue - now < span) span = nextDue - now;
+    // Within the grace, end the window at the grace's end so the fee is not owed.
+    const late = lateAfter(d.terms, next);
+    if (late !== null && late - now > 60_000 && late - now < span) span = late - now;
+    let until: number | undefined;
+    if (declared !== null || opens !== null || late !== null) {
+      const w = this.window(now, span);
       parts.push(validity(w) as never);
-      if (next === d.terms.installments || dueAt(d.terms, next + 1) >= w.until) declared = null;
-    } else if (opens !== null) {
-      parts.push(validity(this.window(now)) as never);
+      until = w.until;
+      if (declared !== null && (next === d.terms.installments || dueAt(d.terms, next + 1) >= w.until)) declared = null;
     }
-    parts.push(this.tagged(lease, await this.amountDue(lease)) as never);
+    parts.push(this.tagged(lease, await this.amountDue(lease, "installment", until)) as never);
     parts.push(this.continuing(lease, { ...d, paid: next, defaultDeclaredAt: declared }) as never);
     return this.builder.build(parts, { payer: this.input.wallet });
   }
@@ -589,6 +639,32 @@ export class CanonContract {
     ];
     if (settings) parts.push(referenceInput({ utxo: settings, label: "settings" }) as never);
     return this.builder.build(parts as never, { payer: this.input.wallet });
+  }
+
+  /** Lessor-token holder closes a fully paid lease whose purchase option
+   * lapsed (`optionWindow`); the deposit comes back as change. */
+  async expire(lease: Lease, now: number): Promise<BuiltTx> {
+    const d = lease.datum;
+    if (d.paid < d.terms.installments) throw new Error("Installments are still unpaid");
+    const lapse = optionLapsesAt(d.terms);
+    if (lapse === null) throw new Error("This lease has no deadline for its purchase option");
+    const w = this.window(now, DEFAULT_WINDOW_MS);
+    this.checkExpirable(lapse, w.from);
+    return this.builder.build(
+      [
+        this.spendLease(lease, Expire),
+        spend.pubKey({ utxo: await this.lessorTokenUtxo(d.leaseId), label: "lessor token" }),
+        this.burnState(d.leaseId),
+        validity(w),
+      ] as never,
+      { payer: this.input.wallet },
+    );
+  }
+
+  /** Refuses to close before the option lapses (the script would): the rule is
+   * `now > lapse`, judged at the slot-aligned lower bound. */
+  private checkExpirable(lapse: number, from: number): void {
+    if (from <= lapse) throw new Error(`Too early: the purchase option lapses at ${new Date(firstSlotAfter(lapse)).toISOString()}`);
   }
 
   /** Lessor-token holder redirects future payments. */

@@ -98,6 +98,13 @@ pub fn payable_now(terms: LeaseTerms, k: Int, range: ValidityRange) -> Bool {
   }
 }
 
+/// Whether installment `k`, paid in a transaction with validity `range`, is
+/// late: past its grace period at the upper bound, a time the ledger guarantees
+/// has not passed yet, so a payer cannot avoid the fee by back-dating.
+pub fn late(terms: LeaseTerms, k: Int, range: ValidityRange) -> Bool {
+  deadline(range) > due(terms, k) + terms.grace
+}
+
 /// Terms a lease may be created with.
 pub fn sane_terms(terms: LeaseTerms) -> Bool {
   and {
@@ -108,6 +115,11 @@ pub fn sane_terms(terms: LeaseTerms) -> Bool {
     terms.purchase_price >= 0,
     terms.termination_delay > 0,
     when terms.prepay_window is {
+      None -> True
+      Some(w) -> w >= 0
+    },
+    terms.late_fee >= 0,
+    when terms.option_window is {
       None -> True
       Some(w) -> w >= 0
     },

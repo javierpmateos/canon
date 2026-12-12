@@ -68,6 +68,16 @@ pub type LeaseTerms {
   /// `Some(w)`: installment k may be paid only from `due(k) - w` on (w >= 0),
   /// judged at the validity range's lower bound.
   prepay_window: Option<Int>,
+  /// Late fee, before indexation like the installment, owed with an
+  /// installment paid after its grace period (judged at the validity range's
+  /// upper bound, so it cannot be dodged by back-dating). 0 = no late fee.
+  late_fee: Int,
+  /// Purchase-option deadline. `None`: the lessee may buy or return at any
+  /// time after the last installment. `Some(w)`: once `w` has passed after the
+  /// last due date, the lessor may close a fully paid lease the lessee has
+  /// neither bought nor returned (`Expire`), keeping the deposit. Until then,
+  /// and until the lessor acts, the lessee may still buy or return.
+  option_window: Option<Int>,
 }
 
 /// The legal layer: what the on-chain lease points to off-chain.
@@ -123,4 +133,7 @@ pub type LeaseAction {
   /// Lessor-token holder redirects future payments (e.g. after selling the
   /// lessor token, in the same transaction).
   SetPayout { payout: Address }
+  /// Lessor-token holder closes a fully paid lease whose purchase option has
+  /// lapsed (`option_window`), keeping the deposit.
+  Expire
 }

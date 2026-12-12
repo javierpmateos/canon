@@ -52,6 +52,13 @@ Built solo for the Cardano DevX Hackathon (December 2026).
   (`prepay_window`, zero = from the due date). The window is only a floor:
   overdue installments can always be paid. A fixed window also makes the cash
   flows a buyer of the lessor token acquires predictable.
+- **Late fees and a deadline for the purchase option.** A lease may carry a
+  late fee (`late_fee`), indexed like the installment and owed with any
+  installment paid after its grace; lateness is judged at the transaction's
+  upper bound, so it cannot be dodged by back-dating. It may also give the
+  lessee a deadline to buy or return after the last installment
+  (`option_window`): once it passes, the lessor may close a fully paid lease
+  and keep the deposit, which secures the asset's return (`Expire`).
 - **Payment-path liveness.** No default while the index is stale or unusable,
   nor during a recovery grace after it comes back. A lessee who could not pay
   is never defaulted for it. These are the rules adopted for ERC-8348 in
@@ -168,8 +175,8 @@ components at the end of this file.
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0`](https://preprod.cardanoscan.io/tokenPolicy/7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0) |
-| Canon lease address | [`addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0`](https://preprod.cardanoscan.io/address/addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0) |
+| Canon script hash = lease policy id | [`2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749`](https://preprod.cardanoscan.io/tokenPolicy/2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749) |
+| Canon lease address | [`addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx`](https://preprod.cardanoscan.io/address/addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
@@ -177,11 +184,12 @@ components at the end of this file.
 | Installment 1 paid from the CLI, inside the window | [`27a08bfd…b433`](https://preprod.cardanoscan.io/transaction/27a08bfd6514fdad0c683ec486c998dbff5714428cf89e14574139ad355bb433) |
 | Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (13 Dec 2026, 20:19 UTC) | [`a5099183…173c`](https://preprod.cardanoscan.io/transaction/a5099183038ba784094e314a65e679a1651d566f53fa95fa75348f3fe2f1173c) |
 
-The validator was redeployed four times: after the independent review (R1,
-R2), for two-party origination (R5), for the prepayment window and for R6, see
+The validator was redeployed five times: after the independent review (R1,
+R2), for two-party origination (R5), for the prepayment window, for R6 and
+for the late fee and the purchase-option deadline, see
 [`SECURITY.md`](SECURITY.md). The same Settings serve the current validator.
 The earlier ones, at policies `12eb92f7…beec`, `ed2feaca…99e0`,
-`0fa85c25…4f24` and `c960ae7a…140b`, each with a demo lease paid twice, are superseded and kept in
+`0fa85c25…4f24`, `c960ae7a…140b` and `7d8d8334…38e0`, each with a demo lease paid twice, are superseded and kept in
 `deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
@@ -190,8 +198,8 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **196 Aiken tests.** 34 cover the paths a real lease takes and the exact
-  edge of every rule. 17 are property-based: each runs on generated cases and
+- **238 Aiken tests.** 34 cover the paths a real lease takes and the exact
+  edge of every rule. 25 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
@@ -199,7 +207,12 @@ mode reads this file, so it opens on the deployed protocol.
   back-dated windows, forged Settings, stale or zero index, recovery race…).
   22 come from two reviews (below) and 2 from a third (R6). 13 pin the prepayment window, including a
   late payment that tries to look on time through a wide validity interval.
-  The other 30 are the template's. Aiken's summary reports 1879 checks,
+  25 pin the late fee and the purchase-option deadline (a fee dodged through
+  the lower bound, a lessor closing one millisecond early, a stranger
+  closing). 9 spend two leases in one transaction: each payment counts for its
+  own lease only, a lessor token authorises only its own lease, swapped datums
+  and moved deposits are refused.
+  The other 30 are the template's. Aiken's summary reports 2713 checks,
   because each property counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
@@ -289,12 +302,8 @@ AI assistants were used during development.
   prepayment window proposed back to ERC-8348 ("implementations MAY restrict
   payment of installments not yet due to a window fixed at origination;
   overdue installments MUST remain payable").
-- **An expiry for the purchase option.** After the last installment nothing
-  forces the lessee to buy or return, so the deposit can stay locked and the
-  lessor has no on-chain remedy; a deadline after which the lessor may close
-  the lease would settle it.
-- **Early payoff and late fees** as lease terms (today an installment paid
-  ahead is paid in full, with no discount, and there are no late fees).
+- **Early payoff** as a lease term (today an installment paid ahead is paid
+  in full, with no discount).
 - **Agents**: `Pay` is open to anyone, so a servicing agent can pay
   installments on schedule from a treasury. The read-only MCP server (`mcp/`)
   already lets an agent read leases and explain them; next, tools that build

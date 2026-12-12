@@ -148,6 +148,11 @@ function summary(l: { datum: LeaseDatum; deposit: bigint; at: string }, now: num
     depositAda: ada(l.deposit),
     prepayment: t.prepayWindow == null ? "any time" : `from ${t.prepayWindow / 86_400_000} days before each due date`,
     nextPayableFrom: iso(st.payableFrom),
+    lateFee: (t.lateFee ?? 0n) > 0n ? money(indexedAmount(t.lateFee!, t, d.originIndex, idx), t) : null,
+    lateFeeOwedAfter: iso(st.lateAfter),
+    purchaseOptionDeadline:
+      t.optionWindow == null ? "none" : `${t.optionWindow / 86_400_000} days after the last due date; then the lessor may close the lease and keep the deposit`,
+    lessorMayCloseFrom: iso(st.expirableFrom),
     defaultPossibleFrom: iso(st.defaultableFrom),
     terminationPossibleFrom: iso(st.terminableFrom),
     defaultDeclaredAt: iso(d.defaultDeclaredAt),
@@ -194,8 +199,10 @@ const EXPLAIN: Record<string, string> = {
   prepayment: `Whether installments may be paid ahead is a term chosen at origination (prepay_window). None: any installment may be paid at any time, in full, at the index of the day, with no discount. A window w: installment k may be paid only from due(k) - w, judged at the transaction's validity lower bound (a time the ledger guarantees has passed), so a payment cannot be back-dated into the window. The window is only a floor: overdue installments can always be paid, so a window of zero never traps a lessee in arrears. A fixed window makes the flows bought with the lessor token predictable. Where the lessee is a consumer, local law may grant a right to prepay; such leases should be originated without a window.`,
   default: `Arrears are automatic, default is an explicit act. The lessor-token holder may declare default only when the validity lower bound is past the due date of the first unpaid installment plus the grace. The default is recorded at the validity upper bound, so it cannot be back-dated. Paying everything due cures it; "everything due" is judged at the upper bound, so a wide validity interval cannot make a late payment look on time. Termination needs a further delay after the declaration. For indexed leases, no default action is possible while the index is stale or unusable, nor during a recovery grace after it comes back (ERC-8348 liveness rules A and B), so a lessee who could not pay because of an index outage is never defaulted for it.`,
   indexation: `Indexed leases follow an index published in a contracts-library Settings instance (for example UVA in Argentina, IPCA in Brazil). Each amount is ceil(base x index_now / origin_index): rounding favours the party being paid. The index is changed through Settings' propose/apply timelock, so changes are public before they apply. Payments use the index in force when they are made; a pending proposal does not count until applied.`,
+  late_fee: `A lease may carry a late fee (late_fee), fixed at origination and indexed like the installment. An installment paid after its grace period must also pay the fee. Lateness is judged at the transaction's validity upper bound, a time the ledger guarantees has not passed yet, so a late payer cannot dodge the fee by back-dating; a lease with a fee therefore needs payments with a finite upper bound. Overdue installments, fee included, can always be paid.`,
+  purchase_option: `After the last installment the lessee buys the asset (pays the purchase price) or returns it. A lease may set a deadline for that choice (option_window). Once it has passed after the last due date, the lessor-token holder may close a fully paid lease the lessee has neither bought nor returned (Expire) and keep the deposit, which secures the asset's return. Until the lessor acts, the lessee may still buy or return. Without a deadline the choice never lapses.`,
   lessor_token: `The lessor position is a native token. Whoever holds it can declare default, terminate, and redirect payments (SetPayout). It can be sold like any asset, so a lessor can assign a lease or a portfolio; the investor view prices it by the annualized IRR of the remaining installments plus the purchase option, valued at today's index (a real return).`,
-  security: `Every rule is in one Aiken validator (canon.ak + logic.ak): 166 Canon tests (34 behaviour, 78 attacks, 22 from two independent reviews and 2 from a third, 13 on the prepayment window, 17 property-based), mutation testing (204 mutants; every one that compiles is killed except 4 provably equivalent), a lifecycle fuzzer against the compiled validator, and a full lifecycle on a Yaci devnet. See SECURITY.md in https://github.com/javierpmateos/canon.`,
+  security: `Every rule is in one Aiken validator (canon.ak + logic.ak): 208 Canon tests (34 behaviour, 78 attacks, 22 from two independent reviews and 2 from a third, 13 on the prepayment window, 25 on the late fee and the purchase-option deadline, 9 with two leases in one transaction, 25 property-based), mutation testing (204 mutants; every one that compiles is killed except 4 provably equivalent), a lifecycle fuzzer against the compiled validator, and a full lifecycle on a Yaci devnet. See SECURITY.md in https://github.com/javierpmateos/canon.`,
 };
 
 // ------------------------------------------------------------------ the MCP server
@@ -326,7 +333,7 @@ export function makeServer(reader: CanonReader): McpServer {
     {
       title: "Explain Canon's rules",
       description: "Plain-language rules of a Canon lease, from the spec, to explain to a user before they sign.",
-      inputSchema: { topic: z.enum(["lifecycle", "prepayment", "default", "indexation", "lessor_token", "security"]) },
+      inputSchema: { topic: z.enum(["lifecycle", "prepayment", "late_fee", "purchase_option", "default", "indexation", "lessor_token", "security"]) },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ topic }) => ({ content: [{ type: "text" as const, text: EXPLAIN[topic]! }] }),

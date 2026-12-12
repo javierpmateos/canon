@@ -205,6 +205,8 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
     purchase: "30",
     indexed: true,
     prepay: "", // empty: installments may be paid ahead at any time
+    lateFee: "5", // ada on top of an installment paid after its grace; empty or 0 = none
+    option: demoTimes ? "2" : "30", // time to buy or return after the last due date; empty = no deadline
     lessor: session.address,
   });
   // The signed agreement, hashed here in the browser (the file never leaves it).
@@ -240,6 +242,10 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
       terminationDelay: demoTimes ? 60_000 : 30 * 86_400_000,
       // Prepayment window: installment k payable from due(k) - window. Empty = any time.
       prepayWindow: form.prepay.trim() === "" ? null : Math.max(0, Number(form.prepay)) * unit,
+      // Late fee, owed with an installment paid after its grace. Empty = none.
+      lateFee: form.lateFee.trim() === "" ? 0n : toLovelace(form.lateFee),
+      // Purchase-option deadline after the last due date. Empty = none.
+      optionWindow: form.option.trim() === "" ? null : Math.max(0, Number(form.option)) * unit,
     };
     // With no agreement file (a demo), the hash covers the form's fields only:
     // it then identifies the terms, not a signed contract.
@@ -320,6 +326,14 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
               <input value={form.prepay} inputMode="numeric" placeholder={t("f.prepayAny")} onChange={set("prepay")} />
             </label>
             <label>
+              <span>{t("f.lateFee")}</span>
+              <input value={form.lateFee} inputMode="decimal" placeholder={t("f.lateFeeNone")} onChange={set("lateFee")} />
+            </label>
+            <label>
+              <span>{t("f.option", { u: t(demoTimes ? "f.min" : "f.days") })}</span>
+              <input value={form.option} inputMode="numeric" placeholder={t("f.optionNone")} onChange={set("option")} />
+            </label>
+            <label>
               <span>{t("f.deposit")}</span>
               <input value={form.deposit} inputMode="decimal" onChange={set("deposit")} />
             </label>
@@ -356,7 +370,11 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
           const st = leaseStatus(d, chainNow, view.kind === "live" ? view.state.config : undefined);
           const isLessee = d.lessee.kind === "key" && d.lessee.hash === me;
           const isLessor = holds(api!.contract.lessorUnit(d.leaseId));
-          const due = indexedAmount(d.terms.installment, d.terms, d.originIndex, index);
+          // Past the grace, the next installment also owes the late fee (indexed like it).
+          const late = st.lateAfter !== null && chainNow > st.lateAfter;
+          const fee = late ? indexedAmount(d.terms.lateFee ?? 0n, d.terms, d.originIndex, index) : 0n;
+          const due = indexedAmount(d.terms.installment, d.terms, d.originIndex, index) + fee;
+          const canExpire = isLessor && st.expirableFrom !== null && chainNow >= st.expirableFrom;
           const price = indexedAmount(d.terms.purchasePrice, d.terms, d.originIndex, index);
           const deposit = BigInt(l.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
           const canDeclare = isLessor && st.status === "arrears" && !st.blockedByIndex && st.defaultableFrom !== null && chainNow >= st.defaultableFrom;
@@ -401,6 +419,9 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                     {t("l.pay", { amount: money(due, d.terms) })}
                   </button>
                 )}
+                {st.status !== "completed" && fee > 0n && (
+                  <small className="muted">{t("l.lateFee", { fee: money(fee, d.terms) })}</small>
+                )}
                 {st.status !== "completed" && !payOpen && st.payableFrom !== null && (
                   <small className="muted">{t("l.payFrom", { when: when(st.payableFrom, chainNow) })}</small>
                 )}
@@ -424,6 +445,14 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                 )}
                 {isLessor && st.status === "arrears" && !st.blockedByIndex && !canDeclare && st.defaultableFrom !== null && (
                   <small className="muted">{t("l.defaultFrom", { when: when(st.defaultableFrom, chainNow) })}</small>
+                )}
+                {canExpire && (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx(t("l.expireTx"), () => api!.expire(l))}>
+                    {t("l.expire")}
+                  </button>
+                )}
+                {isLessor && !canExpire && st.expirableFrom !== null && (
+                  <small className="muted">{t("l.expireFrom", { when: when(st.expirableFrom, chainNow) })}</small>
                 )}
                 {canTerminate && (
                   <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void runTx(t("l.terminateTx"), () => api!.terminate(l))}>

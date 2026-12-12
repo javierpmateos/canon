@@ -70,7 +70,8 @@ LeaseDatum {
   terms: LeaseTerms { currency_policy, currency_name, installment, installments,
                       first_due, period, grace, purchase_price, indexed,
                       index_tolerance, termination_delay,
-                      prepay_window: Option<Int> },
+                      prepay_window: Option<Int>, late_fee,
+                      option_window: Option<Int> },
   legal: LegalRef { agreement_hash, jurisdiction, asset_reference },
   origin_index, paid, default_declared_at: Option<Int>,
 }
@@ -93,7 +94,8 @@ the names derived from `seed`; the state token goes to a fresh lease UTxO at
 the script address (no reference script) whose datum has `lease_id = id`,
 `paid = 0`, no default, `origin_index = index`; the terms are sane
 (installment, installments, period > 0, grace, price ≥ 0, termination delay
-> 0, tolerance ≥ 2 if indexed, prepayment window ≥ 0 if set); the payout is payable; the lease output holds
+> 0, tolerance ≥ 2 if indexed, prepayment window ≥ 0 if set, late fee ≥ 0,
+option window ≥ 0 if set); the payout is payable; the lease output holds
 its state token and no other Canon token (no lessor token, its own or another
 lease's); the lessee signs. **Two parties:** the payout is a key address
 whose key signs too and receives the lessor token, so whoever collects holds
@@ -109,12 +111,13 @@ expected datum.
 
 | Redeemer | Who | Rule |
 |---|---|---|
-| `Pay` | anyone | At any time when `prepay_window` is `None` (installments may be paid ahead, one at a time, at the index of the day). With `Some(w)`, **now** ≥ due date of installment `paid + 1` − `w`; overdue installments are always payable. Pays installment `paid + 1` (indexed if needed) to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
+| `Pay` | anyone | At any time when `prepay_window` is `None` (installments may be paid ahead, one at a time, at the index of the day). With `Some(w)`, **now** ≥ due date of installment `paid + 1` − `w`; overdue installments are always payable. Pays installment `paid + 1` (indexed if needed), plus the (indexed) `late_fee` when the **deadline** is past that installment's due date + grace, to `payout`, tagged with the spent lease's output reference as inline datum. Datum: `paid + 1`. If a default was declared and nothing else is overdue at the **deadline**, the default is cleared (cure). |
 | `Purchase` | lessee | All installments paid; pays the (indexed) purchase price to `payout`, tagged; burns the state token. The lessee takes the deposit. |
 | `Return` | lessee | All installments paid; burns the state token. |
 | `DeclareDefault` | lessor | No default yet; **now** > due date of the first unpaid installment + grace; index liveness (below). Records `default_declared_at = deadline`, so it cannot be back-dated. |
 | `Terminate` | lessor | Default declared; **now** > `default_declared_at + termination_delay`; index liveness; burns the state token. The lessor keeps the deposit. |
 | `SetPayout` | lessor | Changes `payout` only. |
+| `Expire` | lessor | `option_window` is `Some(w)`; all installments paid; **now** > due date of the last installment + `w`; burns the state token. The lessor keeps the deposit. Until then (and until the lessor acts) the lessee may still `Purchase` or `Return`. |
 
 Burning lessor tokens (`Burn`) is always allowed: every quantity under the
 policy must be negative.
@@ -167,5 +170,5 @@ PR #2140), here enforced on chain from the Settings' last two observations.
 - Settings keep only two observations. A history the rule cannot see counts
   as not fresh (fail-closed): after launch, indexed leases cannot be defaulted
   until `G` has passed, unless the launch attests an earlier observation.
-- Not implemented: late fees, early payoff (settling the rest at a
+- Not implemented: early payoff (settling the rest at a
   discount), mutual termination, partial payments. Release of the physical asset is off chain (the legal contract).

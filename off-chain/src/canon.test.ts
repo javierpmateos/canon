@@ -14,6 +14,8 @@ import {
   lessorName,
   stateName,
   indexGate,
+  lateAfter,
+  optionLapsesAt,
 } from "./canon.js";
 import { canonSettingsData, decodeCanonSettings, withIndex } from "./canon-settings.js";
 
@@ -32,6 +34,8 @@ const terms = (indexed: boolean): LeaseTerms => ({
   indexTolerance: 10_000,
   terminationDelay: 2_000,
   prepayWindow: null,
+  lateFee: 0n,
+  optionWindow: null,
 });
 
 const datum = (paid: number, declared: number | null = null): LeaseDatum => ({
@@ -70,7 +74,8 @@ describe("datum encoding", () => {
   it("round-trips through CBOR", () => {
     const staked = { ...datum(1), payout: "addr_test1qq092qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqr5rmcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq4kz6sk" };
     const windowed = { ...datum(1), terms: { ...terms(true), prepayWindow: 300 } };
-    for (const d of [datum(0), datum(2, 1_600), staked, windowed]) {
+    const feeAndOption = { ...datum(3), terms: { ...terms(false), lateFee: 10_000_000n, optionWindow: 1_000 } };
+    for (const d of [datum(0), datum(2, 1_600), staked, windowed, feeAndOption]) {
       const cbor = serializeData(leaseDatumData(d));
       expect(decodeLeaseDatum(cbor, 0)).toEqual(d);
     }
@@ -102,6 +107,21 @@ describe("status", () => {
     // Rounded up to the first slot start the lower bound can take.
     expect(leaseStatus(w(0, 300), 0).payableFrom).toBe(1_000);
     expect(leaseStatus(w(0, 0), 0).payableFrom).toBe(1_000);
+  });
+  it("owes the late fee after the grace, judged at the upper bound (mirrors canon_terms.test.ak)", () => {
+    const fee = { ...terms(false), lateFee: 10_000_000n };
+    expect(lateAfter(terms(false), 1)).toBeNull(); // no fee in the terms
+    expect(lateAfter(fee, 1)).toBe(1_500); // due 1_000 + grace 500: late strictly after
+    expect(lateAfter(fee, 2)).toBe(2_500);
+    expect(leaseStatus({ ...datum(1), terms: fee }, 0).lateAfter).toBe(2_500);
+  });
+  it("lets the lessor close a fully paid lease once the option lapses", () => {
+    const opt = { ...terms(false), optionWindow: 1_000 };
+    expect(optionLapsesAt(terms(false))).toBeNull();
+    expect(optionLapsesAt(opt)).toBe(4_000); // last due 3_000 + 1_000: strictly after
+    expect(leaseStatus({ ...datum(3), terms: opt }, 0).expirableFrom).toBe(5_000); // first slot after 4_000
+    expect(leaseStatus(datum(3), 0).expirableFrom).toBeNull();
+    expect(leaseStatus({ ...datum(2), terms: opt }, 0).expirableFrom).toBeNull(); // not fully paid
   });
   it("counts overdue installments by formula, matching the schedule at every edge", () => {
     for (let now = 0; now <= 4_500; now += 250)

@@ -30,10 +30,10 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 2 for R6 + 13 for the prepayment window + 17 property-based, all pass |
-| Lifecycle fuzz (seed 20261211, 40 runs) | About 500 actions, 89 tampered payments and 5 payments before their prepayment window: the validator agreed with the model on every one |
-| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md). Run before R6; each of the two R6 checks has a test that fails without it |
-| Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; a lease with a prepayment window: payment → default → termination |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 2 for R6 + 13 for the prepayment window + 25 for the late fee and the purchase-option deadline + 9 with two leases in one transaction + 25 property-based, all pass (208) |
+| Lifecycle fuzz (seed 20261211, 40 runs; seed 7, 120 runs) | Random leases now carry a late fee and a purchase-option deadline, and the lessor tries to close them (Expire) at the edge of the rule. Seed 7: 243 tampered payments, 10 payments before their prepayment window and 115 late installments paid without their fee, all rejected; 23 closings accepted and 283 refused, each as the model predicted |
+| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md). Run before R6 and the new terms. The checks added since were weakened by hand, one at a time (11 mutants: the fee skipped, judged at the lower bound or unindexed; each condition of `Expire` dropped or loosened; the two new term checks at origination dropped): every one is caught |
+| Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; a lease with a prepayment window: payment → default → termination; a lease with a late fee and a purchase-option deadline: a late payment with its fee → the lessor closes it |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 
 ## What the process found in Canon
@@ -212,6 +212,13 @@ repository at the prepayment-window version. Checked against the code:
   a lending pool) lets whoever spends that UTxO act as the lessor in the same
   transaction. Integrations should keep it in a key wallet or in a script that
   only its owner can spend.
+- **The late fee needs a finite upper bound.** With a fee in the terms, a
+  payment without one fails, because lateness is judged there. The off-chain
+  builder always sets one, ending it at the grace's end when that is near, so
+  an on-time payer is never charged for a wide window.
+- **The purchase option lapses only when the lessor acts.** After the
+  deadline the lessee may still buy or return until the lessor closes the
+  lease; the first transaction to spend the lease wins.
 - **Pausing originations never blocks payments.**
 - **Fail-closed history.** With only two observations kept, a newly launched
   Settings blocks defaults on indexed leases for one grace period.
@@ -260,7 +267,7 @@ repository at the prepayment-window version. Checked against the code:
 
 ## Limits
 
-- Not implemented: late fees, early payoff, partial payments, mutual termination.
+- Not implemented: early payoff, partial payments, mutual termination.
 - Mutation operators are syntactic. A full score means each of *these*
   weakenings is caught, not that the validator is correct.
 - The lifecycle fuzz checks itself by breaking its own model: it catches a

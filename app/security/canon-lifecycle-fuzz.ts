@@ -145,6 +145,7 @@ const failures: string[] = [];
 const stats: Record<string, { accepted: number; rejected: number }> = {};
 let tampers = 0;
 let earlyPays = 0;
+let unpaidFees = 0;
 const count = (action: string, ok: boolean) => {
   stats[action] ??= { accepted: 0, rejected: 0 };
   stats[action][ok ? "accepted" : "rejected"]++;
@@ -206,6 +207,10 @@ async function run(r: number) {
     terminationDelay: int(1, 3_600) * SEC,
     // Prepayment policy: any time, or a window (0 = only from the due date).
     prepayWindow: rnd() < 0.4 ? null : pick([0, int(1, 120) * SEC, period, int(1, 999)]),
+    // Late fee: none, or a few ada on top of an installment paid after its grace.
+    lateFee: rnd() < 0.4 ? 0n : ada(int(1, 5)),
+    // Purchase-option deadline: none, or a window after the last due date.
+    optionWindow: rnd() < 0.4 ? null : pick([0, int(1, 120) * SEC, period, int(1, 999)]),
   };
   const deposit = ada(int(3, 20));
   let leaseId = "";
@@ -300,8 +305,8 @@ async function run(r: number) {
 
     // The action first, then a time jump aimed at the edges of ITS rules.
     const actions = m.terms.indexed
-      ? (["pay", "pay", "declare", "declare", "terminate", "terminate", "purchase", "return", "index"] as const)
-      : (["pay", "pay", "declare", "declare", "terminate", "terminate", "purchase", "return"] as const);
+      ? (["pay", "pay", "declare", "declare", "terminate", "terminate", "purchase", "return", "expire", "expire", "index"] as const)
+      : (["pay", "pay", "declare", "declare", "terminate", "terminate", "purchase", "return", "expire", "expire"] as const);
     let action: (typeof actions)[number] = pick(actions);
     // Mostly declare before trying to terminate, so terminations reach the validator.
     if (action === "terminate" && m.declared === null && rnd() < 0.7) action = "declare";
@@ -331,7 +336,9 @@ async function run(r: number) {
                   ? [due(m, m.paid + 1) - m.terms.prepayWindow, due(m, m.paid + 1) - m.terms.prepayWindow - int(1, 600) * SEC]
                   : []),
               ]
-            : [];
+            : action === "expire" && m.terms.optionWindow != null
+              ? [due(m, m.terms.installments) + m.terms.optionWindow, due(m, m.terms.installments) + m.terms.optionWindow]
+              : [];
     // A payment while its prepayment window is still closed: stay before it.
     const opensAt = m.terms.prepayWindow != null ? due(m, m.paid + 1) - m.terms.prepayWindow : null;
     const early = action === "pay" && opensAt !== null && opensAt - T > 2 * SEC && rnd() < 0.5;
@@ -386,8 +393,9 @@ async function run(r: number) {
         count("pay", false);
         continue;
       }
-      const amount = amountDue(m, m.terms.installment);
       const next = m.paid + 1;
+      const fee = m.terms.lateFee ?? 0n;
+      const lateAt = due(m, next) + m.terms.grace;
 
       // Prepayment window: the script judges the slot-aligned lower bound.
       const opens = m.terms.prepayWindow == null ? null : due(m, next) - m.terms.prepayWindow;
@@ -430,6 +438,20 @@ async function run(r: number) {
         fail(`${where(step, what)}: tampered payment (${tamper}) was ACCEPTED`);
         return;
       }
+      // Late for sure (even the lower bound is past the grace): leaving out the
+      // late fee must be rejected.
+      if (fee > 0n && slotDown(T) > lateAt) {
+        const a = asLessee as unknown as { amountDue: (lease: Lease, what?: string, until?: number) => Promise<bigint> };
+        const honestAmount = a.amountDue.bind(asLessee);
+        a.amountDue = (lease, what) => honestAmount(lease, what);
+        const noFee = await attempt(() => asLessee.pay(l, T));
+        a.amountDue = honestAmount;
+        unpaidFees++;
+        if (noFee.ok) {
+          fail(`${where(step, what)}: a late installment paid without its late fee was ACCEPTED`);
+          return;
+        }
+      }
 
       const v = await attempt(() => asLessee.pay(l, T));
       count("pay", v.ok);
@@ -437,6 +459,11 @@ async function run(r: number) {
         fail(`${where(step, what)}: model expects the payment of installment ${next} to be accepted: ${v.reason}`);
         continue;
       }
+      // The late fee is owed iff the window ends after the grace (as the spec says).
+      const { upper: payUpper } = bounds(v.tx);
+      const late = fee > 0n && payUpper !== null && payUpper > lateAt;
+      if (fee > 0n && payUpper === null) fail(`${where(step, what)}: a payment under a late fee had no upper bound`);
+      const amount = amountDue(m, m.terms.installment) + (late ? amountDue(m, fee) : 0n);
       // The cure rule: the default clears iff nothing is overdue at the window's end.
       if (m.declared !== null) {
         const { upper } = bounds(v.tx);
@@ -490,6 +517,30 @@ async function run(r: number) {
       continue;
     }
 
+    if (action === "expire") {
+      // The lessor closes a fully paid lease once its purchase option lapsed.
+      // The builder's own time check is bypassed so the validator decides.
+      const lower = slotDown(T);
+      const w = m.terms.optionWindow;
+      const expect = m.paid === m.terms.installments && w != null && lower > due(m, m.terms.installments) + w;
+      const g = asLessor as unknown as { checkExpirable: (...a: unknown[]) => void };
+      const honestCheck = g.checkExpirable.bind(asLessor);
+      g.checkExpirable = () => {};
+      const v = await attempt(() => asLessor.expire(l, T));
+      g.checkExpirable = honestCheck;
+      count("expire", v.ok);
+      if (v.ok !== expect) {
+        fail(`${where(step, what)}: model says ${expect ? "ACCEPT" : "REJECT"}, validator ${v.ok ? "accepted" : "rejected: " + v.reason}`);
+        return;
+      }
+      if (v.ok) {
+        m.open = false;
+        if (VERBOSE) console.log(`    ${step}. expire at ${lower} accepted`);
+        await checkState(step, what);
+      }
+      continue;
+    }
+
     // purchase / return (lessee, after the last installment)
     const expect = m.paid === m.terms.installments && m.declared === null;
     const v = await attempt(() => (action === "purchase" ? asLessee.purchase(l) : asLessee.returnLease(l)));
@@ -518,6 +569,7 @@ console.log("");
 for (const [a, n] of Object.entries(stats)) console.log(`  ${a.padEnd(10)} ${String(n.accepted).padStart(4)} accepted  ${String(n.rejected).padStart(4)} rejected`);
 console.log(`  tampered payments: ${tampers}, all must be rejected`);
 console.log(`  payments before their prepayment window: ${earlyPays}, all must be rejected`);
+console.log(`  late installments paid without their late fee: ${unpaidFees}, all must be rejected`);
 console.log(`  ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 if (failures.length) {
   console.log(`\n✗ ${failures.length} disagreement(s) between the model and the validator`);

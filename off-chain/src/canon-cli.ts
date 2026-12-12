@@ -109,6 +109,10 @@ async function main() {
         console.log(`  at ${l.utxo.input.txHash}#${l.utxo.input.outputIndex}`);
         if (st.payableFrom !== null && st.payableFrom > now)
           console.log(`  next installment payable from ${new Date(st.payableFrom).toISOString()} (prepayment window)`);
+        if (st.lateAfter !== null)
+          console.log(`  late fee ${l.datum.terms.lateFee} if paid after ${new Date(st.lateAfter).toISOString()}`);
+        if (st.expirableFrom !== null)
+          console.log(`  purchase option lapses: the lessor may close it from ${new Date(st.expirableFrom).toISOString()}`);
       }
       return;
     }
@@ -138,6 +142,11 @@ async function main() {
         // Installments payable from 60 days before their due date: the first
         // two right away, the third a day from now (the window at work).
         prepayWindow: 60 * day,
+        // 0.5 ada on top of an installment paid after its 5-day grace.
+        lateFee: 500_000n,
+        // After the last installment the lessee has 30 days to buy or return;
+        // then the lessor may close the lease and keep the deposit.
+        optionWindow: 30 * day,
       };
       const { built, leaseId } = await canon.originate({
         lesseeKeyHash: keyHash,
@@ -153,10 +162,13 @@ async function main() {
       return;
     }
     case "pay":
-    case "purchase": {
+    case "purchase":
+    case "expire": {
       const lease = await canon.lease(arg ?? "");
       if (!lease) throw new Error(`Lease ${arg} not found`);
-      const built = cmd === "pay" ? await canon.pay(lease, await chainTime(provider)) : await canon.purchase(lease);
+      const now = await chainTime(provider);
+      const built =
+        cmd === "pay" ? await canon.pay(lease, now) : cmd === "purchase" ? await canon.purchase(lease) : await canon.expire(lease, now);
       console.log(`${cmd} submitted in ${await submit(built)}`);
       return;
     }

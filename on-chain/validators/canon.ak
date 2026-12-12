@@ -9,8 +9,8 @@
 use aiken/collection/dict
 use canon/logic
 use canon/types.{
-  Burn, DeclareDefault, LeaseAction, LeaseDatum, MintAction, Originate, Pay,
-  Purchase, Return, SetPayout, Terminate,
+  Burn, DeclareDefault, Expire, LeaseAction, LeaseDatum, MintAction, Originate,
+  Pay, Purchase, Return, SetPayout, Terminate,
 }
 use cardano/address.{Script}
 use cardano/assets.{AssetName, PolicyId, quantity_of, tokens}
@@ -135,12 +135,23 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
     when redeemer is {
       Pay -> {
         let next = lease.paid + 1
+        // A late installment carries the late fee, indexed like it. With a
+        // fee in the terms the transaction needs a finite upper bound.
+        let fee = if terms.late_fee > 0 && logic.late(
+          terms,
+          next,
+          self.validity_range,
+        ) {
+          terms.late_fee
+        } else {
+          0
+        }
         let amount = logic.indexed(
           terms.installment,
           terms,
           lease.origin_index,
           index_now(),
-        )
+        ) + logic.indexed(fee, terms, lease.origin_index, index_now())
         // Paying everything due cures a declared default. "Due" is judged at
         // the validity range's upper bound, which can only overstate the time,
         // so a payer cannot cure early by back-dating the transaction.
@@ -217,6 +228,23 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           Some(declared_at) -> and {
               logic.now(self.validity_range) > declared_at + terms.termination_delay,
               index_allows_default(),
+              lessor_signed(),
+              logic.burns_state(self.mint, policy_id, id),
+            }
+        }
+
+      // The purchase option lapsed: a fully paid lease the lessee neither
+      // bought nor returned once the option window passed. No index is
+      // involved, so no liveness rule applies.
+      Expire ->
+        when terms.option_window is {
+          None -> False
+          Some(w) -> and {
+              lease.paid == terms.installments,
+              logic.now(self.validity_range) > logic.due(
+                terms,
+                terms.installments,
+              ) + w,
               lessor_signed(),
               logic.burns_state(self.mint, policy_id, id),
             }
