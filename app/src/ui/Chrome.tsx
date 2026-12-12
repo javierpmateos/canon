@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { installedWallets, type InstalledWallet, type Mode } from "../chain/session";
 import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
-import { BrandMark } from "./Glyph";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 
 /** A one-minute explainer (1080p), one file per language (public/video). */
@@ -36,18 +35,31 @@ export function Connect({
   return (
     <section className="connect">
       <div className="connect-hero">
-        <BrandMark theme={theme} size={64} />
-        <p className="about">{t("about.what")}</p>
-        <ol className="about-steps" aria-label={t("about.cycle")}>
-          <li>{t("about.step1")}</li>
-          <li>{t("about.step2")}</li>
-          <li>{t("about.step3")}</li>
-        </ol>
-        <button className="video-teaser" type="button" onClick={() => setVideo(true)} aria-label={t("about.video")}>
-          <img src={posterFor(lang)} alt="" width={480} height={270} />
-          <span className="vt-play" aria-hidden="true" />
-          <span className="vt-label">{t("about.video")}</span>
-        </button>
+        <div className="hero-split">
+          <button className="video-teaser" type="button" onClick={() => setVideo(true)} aria-label={t("about.video")}>
+            <img src={posterFor(lang)} alt="" width={960} height={540} />
+            <span className="vt-play" aria-hidden="true" />
+            <span className="vt-label">{t("about.video")}</span>
+          </button>
+          <div className="hero-copy">
+            <h1 className="hero-title">{t("hero.title")}</h1>
+            <p className="about">{t("about.what")}</p>
+            <ol className="about-steps" aria-label={t("about.cycle")}>
+              <li>{t("about.step1")}</li>
+              <li>{t("about.step2")}</li>
+              <li>{t("about.step3")}</li>
+            </ol>
+            <p className="about-more">
+              <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
+                {t("about.more")}
+              </a>
+              <br />
+              <a href="https://canon-mcp-urmd.onrender.com/mcp" target="_blank" rel="noreferrer">
+                {t("about.agents")} →
+              </a>
+            </p>
+          </div>
+        </div>
         {video && (
           <div className="video-modal" role="dialog" aria-modal="true" aria-label={t("about.video")} onClick={() => setVideo(false)}>
             <div className="video-box" onClick={(e) => e.stopPropagation()}>
@@ -58,15 +70,6 @@ export function Connect({
             </div>
           </div>
         )}
-        <p className="about-more">
-          <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
-            {t("about.more")}
-          </a>
-          <br />
-          <a href="https://canon-mcp-urmd.onrender.com/mcp" target="_blank" rel="noreferrer">
-            {t("about.agents")} →
-          </a>
-        </p>
         <h2>{t("connect.title")}</h2>
         <p className="muted">{t("connect.sub")}</p>
       </div>

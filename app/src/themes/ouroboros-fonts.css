@@ -24,7 +24,7 @@
   font-size: clamp(2.4rem, 4vw, 3.2rem);
 }
 [data-theme="ouroboros"] .connect-hero h2 {
-  font-size: clamp(2.4rem, 5.5vw, 4rem);
+  font-size: clamp(1.9rem, 3.6vw, 2.8rem);
 }
 [data-theme="ouroboros"] :is(.tx-head h3, .an-mill-title) {
   font-family: var(--font-body);
