@@ -136,6 +136,10 @@ async function exercise(client: Client, how: string) {
   await client.close();
   assert.equal((await fetch(`${base}/`)).status, 200);
   assert.equal((await fetch(`${base}/nope`)).status, 404);
+  const page = await fetch(`${base}/mcp`, { headers: { accept: "text/html,application/xhtml+xml" } });
+  assert.equal(page.status, 200, "a browser gets a page that says how to connect");
+  assert.match(await page.text(), /claude mcp add/);
+  assert.equal((await fetch(`${base}/mcp`, { headers: { accept: "text/event-stream" } })).status, 405, "an MCP client's GET still gets 405");
   const big = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) });
   assert.equal(big.status, 413, "large bodies are refused");
   http.close();

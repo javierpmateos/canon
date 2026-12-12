@@ -337,6 +337,17 @@ async function main() {
   startHttp(reader, Number(process.env.PORT ?? 8787));
 }
 
+const BROWSER_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canon MCP server</title>
+<style>body{font:16px/1.55 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1.2rem;color:#1d2330}code,pre{background:#f1f3f6;border-radius:6px}code{padding:.1em .35em}pre{padding:.8rem 1rem;overflow:auto}</style>
+<h1>Canon MCP server</h1>
+<p>This address is an <a href="https://modelcontextprotocol.io">MCP</a> endpoint for AI agents, not a web page. It is <b>read only</b>: it lists the Canon leases on Cardano preprod, prices the lessor token and explains the rules. It never signs or submits.</p>
+<p>Connect an MCP client to this URL (Streamable HTTP). With Claude Code:</p>
+<pre>claude mcp add --transport http canon https://canon-mcp-urmd.onrender.com/mcp</pre>
+<p>Tools: <code>canon_protocol</code>, <code>canon_leases</code>, <code>canon_lease</code>, <code>canon_yield</code>, <code>canon_quote</code>, <code>canon_explain</code>.</p>
+<p>Try the app itself, nothing to install: <a href="https://javierpmateos.github.io/canon/">javierpmateos.github.io/canon</a> · Code: <a href="https://github.com/javierpmateos/canon">github.com/javierpmateos/canon</a></p>
+</html>`;
+
 /** MCP over Streamable HTTP (stateless, JSON responses) at /mcp. */
 export function startHttp(reader: CanonReader, port: number) {
   return createServer(async (req, res) => {
@@ -351,6 +362,12 @@ export function startHttp(reader: CanonReader, port: number) {
       return void res.end("Canon MCP server (read only). Connect an MCP client to /mcp. https://github.com/javierpmateos/canon\n");
     }
     if (path !== "/mcp") return void res.writeHead(404).end();
+    // A person opening the link in a browser gets a page that says how to
+    // connect; MCP clients (which never ask for HTML) still get the 405 below.
+    if (req.method === "GET" && (req.headers.accept ?? "").includes("text/html")) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return void res.end(BROWSER_PAGE);
+    }
     if (req.method !== "POST") {
       // Stateless server: no server-sent stream to resume.
       res.writeHead(405, { allow: "POST" });
