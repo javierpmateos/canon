@@ -55,7 +55,8 @@ claude mcp add --transport http canon https://canon-mcp-urmd.onrender.com/mcp
 New > Blueprint, pick the repository, and enter a preprod `DEMETER_API_KEY`.
 Agents then connect to `https://<service>.onrender.com/mcp` (Streamable HTTP,
 stateless). A free service sleeps when idle, so the first call after a while
-can take a minute.
+can take a minute; `.github/workflows/keep-mcp-awake.yml` requests it every
+10 minutes to keep it awake.
 
 Claude Code: `claude mcp add --transport http canon https://<service>.onrender.com/mcp`.
 
