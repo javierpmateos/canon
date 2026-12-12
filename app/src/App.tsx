@@ -295,7 +295,13 @@ export default function App() {
 
       <footer className="foot">
         {DESIGN_MODE ? <ThemeSwitcher theme={theme} onChange={setTheme} /> : <span />}
-        <span className="muted small">Aiken · MeshJS · cardano-init · ContractsLibrary Settings</span>
+        <span className="muted small">
+          {t("foot.by")}{" "}
+          <a href="https://eips.ethereum.org/EIPS/eip-8348" target="_blank" rel="noreferrer">ERC-8348</a>
+          {" · "}
+          <a href="https://github.com/javierpmateos/canon" target="_blank" rel="noreferrer">GitHub</a>
+          {" · "}Aiken · MeshJS · cardano-init · ContractsLibrary Settings
+        </span>
       </footer>
     </div>
   );

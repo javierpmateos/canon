@@ -116,6 +116,25 @@ export function Connect({
         </div>
       </div>
       {error && <p className="connect-error">{error}</p>}
+      <section className="roadmap" aria-labelledby="roadmap-title">
+        <h3 id="roadmap-title">{t("road.title")}</h3>
+        <div className="road-cols">
+          {([
+            ["done", t("road.done"), [t("road.d1"), t("road.d2"), t("road.d3"), t("road.d4")]],
+            ["next", t("road.next"), [t("road.n1"), t("road.n2")]],
+            ["later", t("road.later"), [t("road.l1"), t("road.l2")]],
+          ] as const).map(([kind, title, items]) => (
+            <div key={kind} className={`road-col road-${kind}`}>
+              <p className="road-kicker">{kind === "done" ? "✓ " : "→ "}{title}</p>
+              <ul>
+                {items.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
     </section>
   );
 }
