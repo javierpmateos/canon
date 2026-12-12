@@ -22,6 +22,15 @@ the server; agents never see it.
 | `canon_explain` | The rules in plain language: lifecycle, prepayment, default, indexation, lessor token, security |
 
 Only UTxOs carrying their own state token count as leases, as in the app.
+Amounts are given in the lease's own currency: ada, or a native token in its
+smallest unit (never labelled ada). `canon_yield` is the contractual IRR: it
+assumes every installment is paid on its due date and the option exercised at
+the last one, warns when installments are overdue, and is refused for leases
+paid in a token.
+
+The HTTP server caches chain reads for 15 seconds, allows 60 requests a minute
+per client address, refuses bodies over 64 KB, and binds to localhost unless
+`HOST` is set (the hosted service sets `0.0.0.0`).
 
 ## Run it locally
 

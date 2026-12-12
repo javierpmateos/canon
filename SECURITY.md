@@ -156,6 +156,27 @@ Each one now has a test, and the mutant it let through is now killed.
   zero quantity in a transaction's mint field, so these accept the same
   transactions.
 
+**Second external review (off-chain and MCP).** A reviewer read the
+repository at the prepayment-window version. Checked against the code:
+- *Fixed:* the MCP labelled every amount as ada, but a lease may be paid in a
+  native token. Amounts now carry their unit, and `canon_yield` refuses
+  token-paid leases. The contractual IRR (app and MCP) now warns when
+  installments are overdue, since it counts them as collected today, and says
+  it assumes the option is exercised at the last due date. The publisher now
+  also refuses an index observation older than the one already published (it
+  only checked the new pair against itself). The hosted MCP caches chain
+  reads, rate-limits each client, caps request size and binds to localhost
+  unless told otherwise. Each fix has a test (`mcp/test.ts`).
+- *Not a flaw:* a third party could build `Return` or `Purchase` with its own
+  wallet as the payer and receive the deposit as change, but only with the
+  lessee's signature over that transaction body, outputs included: the lessee
+  sees and approves where the deposit goes. The validator leaves routing to
+  the signer (see below).
+- *Roadmap:* valuing the residual asset and the arrears risk, an atomic
+  assignment of the lessor token with its payout, CIP-113 transfer rules, an
+  on-chain cap on the number of installments, and stablecoin payments in the
+  app (the validator already accepts any currency).
+
 ## Accepted by design
 
 - **The Settings admin is trusted for the index and its observation times**, as

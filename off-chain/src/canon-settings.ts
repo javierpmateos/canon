@@ -210,7 +210,11 @@ export class CanonSettings {
     if (config.indexObservedAt > validFrom + 60_000) throw new Error("The index observation is in the future");
     if (config.indexPreviousObservedAt > config.indexObservedAt)
       throw new Error("The index observation is older than the previous one");
-    const { utxo, datum } = await this.fetch();
+    const { utxo, datum, state } = await this.fetch();
+    // Nor one older than the observation already published: the liveness
+    // rules read these times, so they must only move forward.
+    if (config.indexObservedAt < state.config.indexObservedAt)
+      throw new Error("The index observation is older than the one already published");
     const timing = { validFrom, applyDelay: this.input.deployment.applyDelay, ttlMs: PROPOSE_TTL_MS };
     const parts = proposeParts({
       ...timing,

@@ -1235,3 +1235,5 @@ input:focus {
 @media (max-width: 900px) {
   .road-cols { grid-template-columns: 1fr; }
 }
+
+.investor .warn { color: #ffb37a; }

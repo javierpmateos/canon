@@ -62,12 +62,15 @@ const utxo = (n: number, d: LeaseDatum, withState = true) => ({
   },
 });
 const windowed = lease(2, 60 * DAY, 1);
+const usd = { policyId: "ab".repeat(28), assetName: "555344" };
+const inToken: LeaseDatum = { ...lease(0, null, 4), terms: { ...lease(0, null, 4).terms, currency: usd, indexed: false, installment: 250_000_000n } };
+const late: LeaseDatum = { ...lease(0, null, 5), terms: { ...lease(0, null, 5).terms, firstDue: NOW - 40 * DAY } };
 const fake: Fetcher = {
   async fetchAddressUTxOs(address) {
     if (address === dep.settings.address)
       return [{ input: { txHash: "dd".repeat(32), outputIndex: 0 }, output: { amount: [], plutusData: settingsDatum } }];
     if (address === dep.canon.scriptAddress)
-      return [utxo(1, windowed), utxo(2, lease(0, null, 2)), utxo(3, lease(0, null, 3), false)]; // the last one is a fake lease
+      return [utxo(1, windowed), utxo(2, lease(0, null, 2)), utxo(3, lease(0, null, 3), false), utxo(4, inToken), utxo(5, late)]; // #3 is a fake lease
     return [];
   },
   async get() {
@@ -91,10 +94,17 @@ async function exercise(client: Client, how: string) {
   assert.equal(p.canonScript, dep.canon.policyId);
 
   const list = (await call("canon_leases")).json();
-  assert.equal(list.leases.length, 2, "a UTxO without its state token is not a lease");
+  assert.equal(list.leases.length, 4, "a UTxO without its state token is not a lease");
+  const tk = list.leases.find((l: { leaseId: string }) => l.leaseId === inToken.leaseId);
+  assert.deepEqual(tk.nextInstallment, { amount: "250000000", unit: `${usd.policyId}.${usd.assetName}`, note: "smallest unit of that token" }, "a token lease is never labelled ada");
+  const noIrr = await call("canon_yield", { lease_id: inToken.leaseId, price_ada: 100 });
+  assert.equal(noIrr.r.isError, true, "no IRR in ada for a lease paid in a token");
+  const lateY = (await call("canon_yield", { lease_id: late.leaseId, price_ada: 10 })).json();
+  assert.equal(lateY.status, "arrears");
+  assert.match(lateY.warning, /overdue/, "an overdue lease's IRR carries a warning");
   const w = list.leases.find((l: { leaseId: string }) => l.leaseId === windowed.leaseId);
   assert.equal(w.paid, "2/3");
-  assert.equal(w.nextInstallmentAda, "5.15"); // 5 ada x 103000 / 100000
+  assert.deepEqual(w.nextInstallment, { amount: "5.15", unit: "ada" }); // 5 ada x 103000 / 100000
   assert.equal(w.prepayment, "from 60 days before each due date");
   assert.equal(w.nextPayableFrom, new Date(NOW + DAY + 2 * 30 * DAY - 60 * DAY).toISOString());
 
@@ -104,7 +114,8 @@ async function exercise(client: Client, how: string) {
 
   const y = (await call("canon_yield", { lease_id: windowed.leaseId, price_ada: 6.5 })).json();
   assert.equal(y.totalAda, "7.21"); // 5.15 + 2.06
-  assert.match(y.annualizedIrr, /^\d+\.\d\d%$/);
+  assert.match(y.contractualIrr, /^\d+\.\d\d%$/);
+  assert.equal(y.warning, undefined, "no warning when nothing is overdue");
 
   assert.equal((await call("canon_quote", { amount_ada: 40, origin_index: 100000, index: 103000 })).json().amountAda, "41.2");
   assert.match((await call("canon_explain", { topic: "prepayment" })).text, /only a floor/);
@@ -142,6 +153,9 @@ async function exercise(client: Client, how: string) {
   assert.equal((await fetch(`${base}/mcp`, { headers: { accept: "text/event-stream" } })).status, 405, "an MCP client's GET still gets 405");
   const big = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) });
   assert.equal(big.status, 413, "large bodies are refused");
+  let limited = 0;
+  for (let i = 0; i < 70; i++) if ((await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status === 429) limited++;
+  assert.ok(limited > 0, "one client is rate limited");
   http.close();
 }
 console.log("✓ all MCP tests passed");

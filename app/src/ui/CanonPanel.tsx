@@ -101,6 +101,7 @@ function Investor({ lease, index, now, price, setPrice }: {
         </label>
       )}
       <small className="muted">{t("inv.assumes")}</small>
+      {(flows.some((f) => f.at < now) || d.defaultDeclaredAt !== null) && <small className="warn">{t("inv.overdue")}</small>}
     </details>
   );
 }

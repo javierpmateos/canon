@@ -48,19 +48,42 @@ export const loadDeployment = (): Deployment =>
 
 const EXPLORER = "https://preprod.cardanoscan.io";
 const ada = (lovelace: bigint) => (Number(lovelace) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
+const isAda = (t: LeaseDatum["terms"]) => t.currency.policyId === "";
+/** An amount in the lease's own currency: ada, or a native token in its smallest unit (its decimals are not on chain). */
+const money = (amount: bigint, t: LeaseDatum["terms"]) =>
+  isAda(t)
+    ? { amount: ada(amount), unit: "ada" }
+    : { amount: amount.toString(), unit: `${t.currency.policyId}.${t.currency.assetName}`, note: "smallest unit of that token" };
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 export class CanonReader {
+  private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
+
   constructor(
     private readonly fetcher: Fetcher,
     readonly dep: Deployment,
+    /** Chain reads are reused for this long, so repeated calls do not spend the provider's quota. */
+    private readonly ttlMs = 15_000,
   ) {}
 
-  async now(): Promise<number> {
-    return Number((await this.fetcher.get("blocks/latest")).time ?? 0) * 1000;
+  private cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && Date.now() - hit.at < this.ttlMs) return hit.value as Promise<T>;
+    const value = load();
+    this.cache.set(key, { at: Date.now(), value });
+    value.catch(() => this.cache.delete(key)); // never keep a failure
+    return value;
   }
 
-  async settings(): Promise<{ config: CanonConfig; pending: { index: bigint; applyAfter: number } | null }> {
+  now(): Promise<number> {
+    return this.cached("now", async () => Number((await this.fetcher.get("blocks/latest")).time ?? 0) * 1000);
+  }
+
+  settings(): Promise<{ config: CanonConfig; pending: { index: bigint; applyAfter: number } | null }> {
+    return this.cached("settings", () => this.loadSettings());
+  }
+
+  private async loadSettings(): Promise<{ config: CanonConfig; pending: { index: bigint; applyAfter: number } | null }> {
     const s = this.dep.settings;
     const utxos = await this.fetcher.fetchAddressUTxOs(s.address, s.policyId + s.tokenName);
     const u = utxos.find((x) => x.output.plutusData);
@@ -73,7 +96,11 @@ export class CanonReader {
   }
 
   /** Every genuine lease: a UTxO at the script carrying its own state token. */
-  async leases(): Promise<{ datum: LeaseDatum; deposit: bigint; at: string }[]> {
+  leases(): Promise<{ datum: LeaseDatum; deposit: bigint; at: string }[]> {
+    return this.cached("leases", () => this.loadLeases());
+  }
+
+  private async loadLeases(): Promise<{ datum: LeaseDatum; deposit: bigint; at: string }[]> {
     const { scriptAddress, policyId } = this.dep.canon;
     const out = [];
     for (const u of await this.fetcher.fetchAddressUTxOs(scriptAddress)) {
@@ -116,8 +143,8 @@ function summary(l: { datum: LeaseDatum; deposit: bigint; at: string }, now: num
     indexed: t.indexed,
     nextDue: iso(st.nextDue),
     overdueInstallments: st.overdue,
-    nextInstallmentAda: st.status === "completed" ? null : ada(indexedAmount(t.installment, t, d.originIndex, idx)),
-    purchasePriceAda: ada(indexedAmount(t.purchasePrice, t, d.originIndex, idx)),
+    nextInstallment: st.status === "completed" ? null : money(indexedAmount(t.installment, t, d.originIndex, idx), t),
+    purchasePrice: money(indexedAmount(t.purchasePrice, t, d.originIndex, idx), t),
     depositAda: ada(l.deposit),
     prepayment: t.prepayWindow == null ? "any time" : `from ${t.prepayWindow / 86_400_000} days before each due date`,
     nextPayableFrom: iso(st.payableFrom),
@@ -138,7 +165,7 @@ function detail(l: { datum: LeaseDatum; deposit: bigint; at: string }, now: numb
     schedule.push({
       installment: k,
       due: iso(dueAt(t, k)),
-      amountAdaAtTodaysIndex: ada(indexedAmount(t.installment, t, d.originIndex, idx)),
+      amountAtTodaysIndex: money(indexedAmount(t.installment, t, d.originIndex, idx), t),
       paid: k <= d.paid,
     });
   return {
@@ -149,7 +176,7 @@ function detail(l: { datum: LeaseDatum; deposit: bigint; at: string }, now: numb
     originIndex: d.originIndex.toString(),
     indexNow: idx.toString(),
     terms: {
-      installmentAdaBeforeIndexation: ada(t.installment),
+      installmentBeforeIndexation: money(t.installment, t),
       installments: t.installments,
       periodDays: t.period / 86_400_000,
       graceDays: t.grace / 86_400_000,
@@ -246,7 +273,7 @@ export function makeServer(reader: CanonReader): McpServer {
     "canon_yield",
     {
       title: "Yield of buying a lessor token",
-      description: "What the lessor token of a lease still collects (remaining installments plus the purchase option, at today's index) and the annualized IRR of buying it at a given price. A real return for indexed leases.",
+      description: "What the lessor token of an ada lease still collects (remaining installments plus the purchase option, at today's index) and the contractual annualized IRR of buying it at a given price: it assumes every installment is paid on its due date and the option is exercised at the last one, so it is not a risk-adjusted price. Real return for indexed leases. Refused for leases paid in another token.",
       inputSchema: {
         lease_id: z.string().regex(/^[0-9a-fA-F]{56}$/),
         price_ada: z.number().positive().describe("Price paid for the lessor token, in ada"),
@@ -255,15 +282,22 @@ export function makeServer(reader: CanonReader): McpServer {
     },
     async ({ lease_id, price_ada }) => {
       const [l, { config }, now] = await Promise.all([reader.lease(lease_id), reader.settings(), reader.now()]);
+      if (!isAda(l.datum.terms))
+        return { ...json({ error: "This lease is paid in a native token, not ada: an IRR against a price in ada would mix currencies." }), isError: true };
       const flows = remainingFlows(l.datum, indexNow(l.datum, config));
       if (!flows) return json({ error: "Too many installments left to value" });
       const irr = annualizedIrr(flows, BigInt(Math.round(price_ada * 1_000_000)), now);
+      const st = leaseStatus(l.datum, now, config);
       return json({
-        remainingFlows: flows.map((f) => ({ at: iso(f.at), ada: ada(f.amount) })),
+        status: st.status,
+        remainingFlows: flows.map((f) => ({ at: iso(f.at), ada: ada(f.amount), overdue: f.at < now })),
         totalAda: ada(totalOf(flows)),
         priceAda: price_ada,
-        annualizedIrr: irr === null ? null : `${(irr * 100).toFixed(2)}%`,
-        assumes: "every installment paid on its due date and the purchase option exercised",
+        contractualIrr: irr === null ? null : `${(irr * 100).toFixed(2)}%`,
+        assumes: "every installment paid on its due date and the purchase option exercised at the last due date; a contractual return, not a risk-adjusted price",
+        ...(st.overdue > 0 || l.datum.defaultDeclaredAt !== null
+          ? { warning: `The lease is ${st.status} with ${st.overdue} overdue installment(s): the IRR counts them as collected today, which they are not. Price the arrears risk separately.` }
+          : {}),
       });
     },
   );
@@ -348,8 +382,23 @@ const BROWSER_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta
 <p>Try the app itself, nothing to install: <a href="https://javierpmateos.github.io/canon/">javierpmateos.github.io/canon</a> · Code: <a href="https://github.com/javierpmateos/canon">github.com/javierpmateos/canon</a></p>
 </html>`;
 
-/** MCP over Streamable HTTP (stateless, JSON responses) at /mcp. */
-export function startHttp(reader: CanonReader, port: number) {
+/** Requests per client address per minute, so one client cannot exhaust the provider's quota. */
+const RATE_PER_MIN = 60;
+const hits = new Map<string, { from: number; n: number }>();
+function allowed(ip: string): boolean {
+  const now = Date.now();
+  const h = hits.get(ip);
+  if (!h || now - h.from > 60_000) {
+    if (hits.size > 10_000) hits.clear();
+    hits.set(ip, { from: now, n: 1 });
+    return true;
+  }
+  return ++h.n <= RATE_PER_MIN;
+}
+
+/** MCP over Streamable HTTP (stateless, JSON responses) at /mcp. Binds to
+ * localhost unless HOST says otherwise (the hosted service sets 0.0.0.0). */
+export function startHttp(reader: CanonReader, port: number, host = process.env.HOST ?? (process.env.RENDER ? "0.0.0.0" : "127.0.0.1")) {
   return createServer(async (req, res) => {
     // CORS, so browser-based agents and inspectors can connect.
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -362,6 +411,11 @@ export function startHttp(reader: CanonReader, port: number) {
       return void res.end("Canon MCP server (read only). Connect an MCP client to /mcp. https://github.com/javierpmateos/canon\n");
     }
     if (path !== "/mcp") return void res.writeHead(404).end();
+    const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+    if (!allowed(ip)) {
+      res.writeHead(429, { "retry-after": "60" });
+      return void res.end();
+    }
     // A person opening the link in a browser gets a page that says how to
     // connect; MCP clients (which never ask for HTML) still get the 405 below.
     if (req.method === "GET" && (req.headers.accept ?? "").includes("text/html")) {
@@ -392,7 +446,7 @@ export function startHttp(reader: CanonReader, port: number) {
       if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
       res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, message: String(e) }, id: null }));
     }
-  }).listen(port, () => console.error(`Canon MCP (read only) on http://localhost:${port}/mcp`));
+  }).listen(port, host, () => console.error(`Canon MCP (read only) on http://${host}:${port}/mcp`));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
