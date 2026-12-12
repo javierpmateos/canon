@@ -63,7 +63,7 @@ export function Connect({
               </a>
               <br />
               <a href="https://canon-mcp-urmd.onrender.com/mcp" target="_blank" rel="noreferrer">
-                {t("about.agents")} →
+                {t("about.agents")}{"\u00a0→"}
               </a>
             </p>
           </div>
