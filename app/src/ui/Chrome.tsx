@@ -6,6 +6,9 @@ import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
 import { BrandMark } from "./Glyph";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 
+/** A 45-second explainer, one file per language (public/video). */
+const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
+
 /** Sitio estático (GitHub Pages): sin servidor de Vite no hay proxies, solo funciona la demo. */
 const STATIC = import.meta.env.VITE_STATIC === "1";
 
@@ -20,8 +23,9 @@ export function Connect({
   error: string | null;
   onPick: (mode: Mode, w?: InstalledWallet) => void;
 }) {
-  useLang();
+  const lang = useLang();
   const [wallets, setWallets] = useState<InstalledWallet[]>([]);
+  const [video, setVideo] = useState(false);
   useEffect(() => {
     // las extensiones inyectan window.cardano con un pequeño retraso
     const t = setTimeout(() => setWallets(installedWallets()), 350);
@@ -38,6 +42,19 @@ export function Connect({
           <li>{t("about.step2")}</li>
           <li>{t("about.step3")}</li>
         </ol>
+        <button className="btn btn-sm about-video" type="button" onClick={() => setVideo(true)}>
+          {t("about.video")}
+        </button>
+        {video && (
+          <div className="video-modal" role="dialog" aria-modal="true" aria-label={t("about.video")} onClick={() => setVideo(false)}>
+            <div className="video-box" onClick={(e) => e.stopPropagation()}>
+              <video key={lang} src={videoFor(lang)} controls autoPlay muted playsInline />
+              <button className="btn btn-sm" type="button" onClick={() => setVideo(false)}>
+                {t("about.videoClose")}
+              </button>
+            </div>
+          </div>
+        )}
         <p className="about-more">
           <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
             {t("about.more")}

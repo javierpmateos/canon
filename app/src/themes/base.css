@@ -1067,3 +1067,30 @@ input:focus {
 .investor > small { display: block; margin-top: 0.25rem; }
 .inv-price { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.35rem; font-size: 0.85rem; }
 .inv-price input { width: 8rem; }
+
+/* The 45-second explainer on the start screen. */
+.about-video {
+  margin: 0.4rem auto 0.2rem;
+}
+.video-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(3, 6, 14, 0.82);
+}
+.video-box {
+  display: grid;
+  gap: 0.8rem;
+  justify-items: end;
+  width: min(1100px, 100%);
+}
+.video-box video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  background: #060a13;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
