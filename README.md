@@ -154,8 +154,8 @@ these folders were added:
 | `deployments/` | Preprod addresses and policy ids written by `just deploy` |
 | `security/` | Mutation testing (`mutate.py`) and its latest report |
 | `mcp/` | A read-only MCP server so an AI agent can read leases and explain them (`mcp/README.md`); `render.yaml` hosts it |
-| `docs/` | Images for this README |
-| `.github/workflows/` | Publishes the demo mode to GitHub Pages |
+| `docs/` | The pitch deck (`canon-pitch.pdf`) and images for this README |
+| `.github/workflows/` | Publishes the app to GitHub Pages and keeps the hosted MCP server awake |
 
 Where each hackathon requirement lives: validators in
 `on-chain/validators/canon.ak` and `on-chain/lib/canon/`, their tests in
@@ -173,9 +173,9 @@ components at the end of this file.
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `5e6d7bd0…5f08` originated (both sign; prepayment window of 60 days) | [`50b8207c…b48e`](https://preprod.cardanoscan.io/transaction/50b8207c79308901a12981539993bd34f2e9a8bbeed8237a3ede3ec23d39b48e) |
-| Installment 1 paid from the CLI, inside the window | [`290d586d…1b98`](https://preprod.cardanoscan.io/transaction/290d586d310cb38a9336215d2ddc013d8dd8c1603988abd847e8c20e85781b98) |
-| Installment 2 paid with Lace from the app; the lease stays active at 2/3, and installment 3 is payable only once its window opens | [`488dfa54…88e1`](https://preprod.cardanoscan.io/transaction/488dfa54983c68ad03a495e54d967bfd5cdfb4c796dbb29f4487568d3d1b88e1) |
+| Demo lease `10432954…6aa6` originated (both sign; prepayment window of 60 days) | [`19ef1386…7ea6`](https://preprod.cardanoscan.io/transaction/19ef1386ea8c1042dafd5b0507e40f781d1e1492ce102940c712e613f7097ea6) |
+| Installment 1 paid from the CLI, inside the window | [`27a08bfd…b433`](https://preprod.cardanoscan.io/transaction/27a08bfd6514fdad0c683ec486c998dbff5714428cf89e14574139ad355bb433) |
+| Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (13 Dec 2026, 20:19 UTC) | [`a5099183…173c`](https://preprod.cardanoscan.io/transaction/a5099183038ba784094e314a65e679a1651d566f53fa95fa75348f3fe2f1173c) |
 
 The validator was redeployed four times: after the independent review (R1,
 R2), for two-party origination (R5), for the prepayment window and for R6, see
