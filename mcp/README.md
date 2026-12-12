@@ -1,0 +1,60 @@
+# Canon MCP server (read only)
+
+An [MCP](https://modelcontextprotocol.io) server that lets an AI agent read
+Canon leases on preprod and explain them to a user before they sign: what a
+lease owes, when, at today's index, what the lessor token yields, and the
+rules behind each step.
+
+It is **read only**. It holds no wallet and builds no transaction: every tool
+reads the chain through a Blockfrost-compatible API and runs the same pure
+functions as the app and the CLI (`off-chain/src`). The provider key stays on
+the server; agents never see it.
+
+## Tools
+
+| Tool | What it returns |
+|---|---|
+| `canon_protocol` | The deployed script and Settings, the index and when it was observed, any pending index proposal, whether originations are open |
+| `canon_leases` | Every live lease: status, installments paid, next due date and amount at today's index, prepayment window, when a default or termination becomes possible |
+| `canon_lease` | One lease in full: parties, legal reference, terms and the installment schedule |
+| `canon_yield` | What the lessor token still collects and the annualized IRR of buying it at a price |
+| `canon_quote` | An amount indexed from one index value to another, rounded as the validator does (no chain access) |
+| `canon_explain` | The rules in plain language: lifecycle, prepayment, default, indexation, lessor token, security |
+
+Only UTxOs carrying their own state token count as leases, as in the app.
+
+## Run it locally
+
+The key comes from the environment or, if absent, from `app/.env` (the same
+`DEMETER_API_KEY` or `BLOCKFROST_PROJECT_ID` the app uses).
+
+```bash
+just mcp        # stdio, for Claude Desktop or Claude Code
+just mcp-http   # Streamable HTTP at http://localhost:8787/mcp
+just test-mcp   # every tool, in memory and over HTTP, against a fake chain (no network)
+```
+
+Claude Code: `claude mcp add canon -- npx tsx /path/to/canon/mcp/server.ts`
+(after `just mcp` has installed the dependencies once).
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "canon": { "command": "npx", "args": ["tsx", "/path/to/canon/mcp/server.ts"] } } }
+```
+
+## Hosted
+
+`render.yaml` at the repository root deploys it as a free Render web service:
+New > Blueprint, pick the repository, and enter a preprod `DEMETER_API_KEY`.
+Agents then connect to `https://<service>.onrender.com/mcp` (Streamable HTTP,
+stateless). A free service sleeps when idle, so the first call after a while
+can take a minute.
+
+Claude Code: `claude mcp add --transport http canon https://<service>.onrender.com/mcp`.
+
+## Not here, on purpose
+
+No tool signs or submits. Paying, originating or defaulting stays in the app
+and the CLI, where the user sees the transaction and signs it with their own
+wallet.

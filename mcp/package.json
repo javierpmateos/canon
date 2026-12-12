@@ -1,0 +1,21 @@
+{
+  "name": "canon-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Read-only MCP server for Canon: lets an AI agent read leases on preprod, quote installments and yields, and explain the rules",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "stdio": "tsx server.ts",
+    "http": "tsx server.ts --http",
+    "test": "tsx test.ts"
+  },
+  "dependencies": {
+    "@meshsdk/core": "^2.0.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "tsx": "^4.19.0",
+    "zod": "^4.6.7"
+  }
+}

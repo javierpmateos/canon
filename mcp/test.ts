@@ -1,0 +1,143 @@
+// Tests for the Canon MCP server, with no network: a fake chain API serves a
+// Settings UTxO and two leases encoded by the real off-chain encoders, and an
+// MCP client calls every tool, in memory and over HTTP.
+//
+//   npx tsx test.ts
+
+import assert from "node:assert/strict";
+import type { AddressInfo } from "node:net";
+
+import { serializeData } from "@meshsdk/core";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { type LeaseDatum, leaseDatumData, leaseIdOf, stateName } from "../off-chain/src/canon.js";
+import { canonSettingsData } from "../off-chain/src/canon-settings.js";
+import { CanonReader, type Fetcher, loadDeployment, makeServer, startHttp } from "./server.js";
+
+const dep = loadDeployment();
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 12, 0, 0, 0);
+
+const lease = (paid: number, window: number | null, n: number): LeaseDatum => ({
+  leaseId: leaseIdOf({ txHash: "aa" + "00".repeat(31), outputIndex: n }),
+  lessee: { kind: "key", hash: "1e55ee" + "00".repeat(25) },
+  payout: "addr_test1vq092qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqm97pm2",
+  terms: {
+    currency: { policyId: "", assetName: "" },
+    installment: 5_000_000n,
+    installments: 3,
+    firstDue: NOW + DAY,
+    period: 30 * DAY,
+    grace: 5 * DAY,
+    purchasePrice: 2_000_000n,
+    indexed: true,
+    indexTolerance: 30 * DAY,
+    terminationDelay: 30 * DAY,
+    prepayWindow: window,
+  },
+  legal: { agreementHash: "ab".repeat(32), jurisdiction: "BR", assetReference: `trator-${n}` },
+  originIndex: 100_000n,
+  paid,
+  defaultDeclaredAt: null,
+});
+
+const settingsDatum = serializeData({
+  alternative: 0,
+  fields: [
+    canonSettingsData({ originationsPaused: false, index: 103_000n, indexObservedAt: NOW - DAY, indexPreviousObservedAt: NOW - 31 * DAY }),
+    { alternative: 1, fields: [] },
+    { alternative: 1, fields: [] },
+  ],
+});
+const utxo = (n: number, d: LeaseDatum, withState = true) => ({
+  input: { txHash: "cc".repeat(31) + n.toString(16).padStart(2, "0"), outputIndex: 0 },
+  output: {
+    amount: [
+      { unit: "lovelace", quantity: "5000000" },
+      ...(withState ? [{ unit: dep.canon.policyId + stateName(d.leaseId), quantity: "1" }] : []),
+    ],
+    plutusData: serializeData(leaseDatumData(d)),
+  },
+});
+const windowed = lease(2, 60 * DAY, 1);
+const fake: Fetcher = {
+  async fetchAddressUTxOs(address) {
+    if (address === dep.settings.address)
+      return [{ input: { txHash: "dd".repeat(32), outputIndex: 0 }, output: { amount: [], plutusData: settingsDatum } }];
+    if (address === dep.canon.scriptAddress)
+      return [utxo(1, windowed), utxo(2, lease(0, null, 2)), utxo(3, lease(0, null, 3), false)]; // the last one is a fake lease
+    return [];
+  },
+  async get() {
+    return { time: NOW / 1000 };
+  },
+};
+const reader = new CanonReader(fake, dep);
+
+async function exercise(client: Client, how: string) {
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args });
+    const text = (r.content as { text: string }[])[0]!.text;
+    return { r, text, json: () => JSON.parse(text) };
+  };
+  const tools = (await client.listTools()).tools;
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["canon_explain", "canon_lease", "canon_leases", "canon_protocol", "canon_quote", "canon_yield"]);
+  assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true), "every tool is read only");
+
+  const p = (await call("canon_protocol")).json();
+  assert.equal(p.index, "103000");
+  assert.equal(p.canonScript, dep.canon.policyId);
+
+  const list = (await call("canon_leases")).json();
+  assert.equal(list.leases.length, 2, "a UTxO without its state token is not a lease");
+  const w = list.leases.find((l: { leaseId: string }) => l.leaseId === windowed.leaseId);
+  assert.equal(w.paid, "2/3");
+  assert.equal(w.nextInstallmentAda, "5.15"); // 5 ada x 103000 / 100000
+  assert.equal(w.prepayment, "from 60 days before each due date");
+  assert.equal(w.nextPayableFrom, new Date(NOW + DAY + 2 * 30 * DAY - 60 * DAY).toISOString());
+
+  const d = (await call("canon_lease", { lease_id: windowed.leaseId })).json();
+  assert.equal(d.schedule.length, 3);
+  assert.deepEqual(d.schedule.map((s: { paid: boolean }) => s.paid), [true, true, false]);
+
+  const y = (await call("canon_yield", { lease_id: windowed.leaseId, price_ada: 6.5 })).json();
+  assert.equal(y.totalAda, "7.21"); // 5.15 + 2.06
+  assert.match(y.annualizedIrr, /^\d+\.\d\d%$/);
+
+  assert.equal((await call("canon_quote", { amount_ada: 40, origin_index: 100000, index: 103000 })).json().amountAda, "41.2");
+  assert.match((await call("canon_explain", { topic: "prepayment" })).text, /only a floor/);
+
+  const missing = await call("canon_lease", { lease_id: "ab".repeat(28) });
+  assert.equal(missing.r.isError, true);
+  assert.match(missing.text, /No live Canon lease/);
+  console.log(`✓ ${how}: 6 read-only tools, every answer checked`);
+}
+
+// In memory.
+{
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await makeServer(reader).connect(a);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(b);
+  await exercise(client, "in memory");
+  await client.close();
+}
+
+// Over HTTP, as a hosted agent would connect.
+{
+  const http = startHttp(reader, 0);
+  await new Promise((r) => http.once("listening", r));
+  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  await exercise(client, "over HTTP");
+  await client.close();
+  assert.equal((await fetch(`${base}/`)).status, 200);
+  assert.equal((await fetch(`${base}/nope`)).status, 404);
+  const big = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) });
+  assert.equal(big.status, 413, "large bodies are refused");
+  http.close();
+}
+console.log("✓ all MCP tests passed");

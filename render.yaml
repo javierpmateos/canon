@@ -1,0 +1,16 @@
+# Render Blueprint for the read-only Canon MCP server (mcp/README.md).
+# New > Blueprint on render.com, pick this repository, and set DEMETER_API_KEY
+# (or BLOCKFROST_PROJECT_ID) for preprod when asked.
+services:
+  - type: web
+    name: canon-mcp
+    runtime: node
+    plan: free
+    buildCommand: cd off-chain && npm ci && npm run bundle-blueprint && cd ../mcp && npm ci
+    startCommand: cd mcp && npx tsx server.ts --http
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEMETER_API_KEY
+        sync: false

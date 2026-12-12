@@ -100,3 +100,20 @@ security-fuzz-canon seed="20261211" runs="40":
 # Attack tests + mutation testing + lifecycle fuzz + vesting fuzz
 security: test-on-chain security-mutate security-fuzz-canon security-fuzz
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Security suite passed  {{NORMAL}}'
+
+# --- MCP server for AI agents (read only, in mcp/) ---
+# Over stdio, for Claude Desktop / Claude Code (provider key from the environment or app/.env).
+mcp:
+    cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
+    cd mcp && ([ -d node_modules ] || npm install) && npx tsx server.ts
+
+# Over Streamable HTTP at http://localhost:8787/mcp (what the hosted service runs).
+mcp-http:
+    cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
+    cd mcp && ([ -d node_modules ] || npm install) && npx tsx server.ts --http
+
+# The MCP server's tests: every tool, in memory and over HTTP, against a fake chain (no network).
+test-mcp:
+    @echo '{{BOLD + CYAN}}▶ mcp · testing{{NORMAL}}'
+    cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
+    cd mcp && ([ -d node_modules ] || npm install) && npx tsx test.ts

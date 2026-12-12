@@ -131,6 +131,13 @@ just demo-lease      # originate a sample lease
 just status          # index, settings and leases on chain
 ```
 
+**For AI agents.** `just mcp` runs a read-only [MCP](https://modelcontextprotocol.io)
+server over the deployed protocol: an agent can list leases, read one with its
+schedule at today's index, price the lessor token (IRR) and explain the rules
+to a user before they sign. It never signs or submits. `just mcp-http` serves
+it over HTTP, `render.yaml` hosts it for free, and `just test-mcp` tests every
+tool. See [`mcp/README.md`](mcp/README.md).
+
 ### Repository layout
 
 The `cardano-init` scaffold (`on-chain/`, `off-chain/`, `devnet/`,
@@ -142,6 +149,7 @@ these folders were added:
 | `app/` | The web app behind `just frontend` (Vite + React); `app/.env.example` |
 | `deployments/` | Preprod addresses and policy ids written by `just deploy` |
 | `security/` | Mutation testing (`mutate.py`) and its latest report |
+| `mcp/` | A read-only MCP server so an AI agent can read leases and explain them (`mcp/README.md`); `render.yaml` hosts it |
 | `docs/` | Images for this README |
 | `.github/workflows/` | Publishes the demo mode to GitHub Pages |
 
@@ -280,9 +288,9 @@ AI assistants were used during development.
 - **Early payoff and late fees** as lease terms (today an installment paid
   ahead is paid in full, with no discount, and there are no late fees).
 - **Agents**: `Pay` is open to anyone, so a servicing agent can pay
-  installments on schedule from a treasury. An MCP server over the off-chain
-  library would let an agent read a lease, quote the indexed installment and
-  the yield, and explain a transaction before the user signs it.
+  installments on schedule from a treasury. The read-only MCP server (`mcp/`)
+  already lets an agent read leases and explain them; next, tools that build
+  an unsigned transaction for the user's wallet to review and sign.
 
 ## License
 
