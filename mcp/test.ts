@@ -5,6 +5,7 @@
 //   npx tsx test.ts
 
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { serializeData } from "@meshsdk/core";
@@ -147,6 +148,7 @@ async function exercise(client: Client, how: string) {
   await client.close();
   assert.equal((await fetch(`${base}/`)).status, 200);
   assert.equal((await fetch(`${base}/nope`)).status, 404);
+  assert.equal((await fetch(`${base}/chain/blocks/latest`)).status, 404, "no relay unless a provider is set");
   const page = await fetch(`${base}/mcp`, { headers: { accept: "text/html,application/xhtml+xml" } });
   assert.equal(page.status, 200, "a browser gets a page that says how to connect");
   assert.match(await page.text(), /claude mcp add/);
@@ -157,5 +159,52 @@ async function exercise(client: Client, how: string) {
   for (let i = 0; i < 70; i++) if ((await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status === 429) limited++;
   assert.ok(limited > 0, "one client is rate limited");
   http.close();
+}
+// The /chain relay, against a fake provider that records what reaches it.
+{
+  const seen: { method: string; url: string; key?: string; type?: string; size: number }[] = [];
+  const fake = createServer(async (req, res) => {
+    let size = 0;
+    for await (const c of req) size += (c as Buffer).length;
+    seen.push({ method: req.method!, url: req.url!, key: req.headers.project_id as string | undefined, type: req.headers["content-type"], size });
+    if (req.url === "/api/v0/tx/submit") return void res.writeHead(200, { "content-type": "application/json" }).end('"ab12"');
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ path: req.url }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((r) => fake.once("listening", r));
+  const upstream = { base: `http://127.0.0.1:${(fake.address() as AddressInfo).port}/api/v0`, headers: { project_id: "secret" } };
+  const http = startHttp(reader, 0, "127.0.0.1", upstream);
+  await new Promise((r) => http.once("listening", r));
+  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}/chain`;
+
+  const utxos = await fetch(`${base}/addresses/addr_test1abc/utxos?page=2`);
+  assert.equal(utxos.status, 200);
+  assert.equal(utxos.headers.get("access-control-allow-origin"), "*", "a browser on another origin may read it");
+  assert.deepEqual(await utxos.json(), { path: "/api/v0/addresses/addr_test1abc/utxos?page=2" }, "reads are relayed with their query");
+  assert.equal(seen.at(-1)!.key, "secret", "the relay adds the key");
+  assert.ok(!JSON.stringify(await (await fetch(`${base}/blocks/latest`)).text()).includes("secret"), "the key never comes back");
+  const before = seen.length;
+  await fetch(`${base}/blocks/latest`);
+  assert.equal(seen.length, before, "the tip is served from a short cache");
+
+  const tx = await fetch(`${base}/tx/submit`, { method: "POST", headers: { "content-type": "application/cbor" }, body: new Uint8Array(300) });
+  assert.equal(tx.status, 200);
+  assert.equal(await tx.json(), "ab12");
+  assert.deepEqual([seen.at(-1)!.method, seen.at(-1)!.type, seen.at(-1)!.size], ["POST", "application/cbor", 300], "a signed transaction goes through as is");
+
+  const refused = async (path: string, init?: RequestInit) => (await fetch(base + path, init)).status;
+  const n = seen.length;
+  assert.equal(await refused("/pools/extended"), 404, "only the reads the app makes");
+  assert.equal(await refused("/addresses/../../health"), 404);
+  assert.equal(await refused("/network"), 404);
+  assert.equal(await refused("/addresses/x/utxos", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), 405, "no other writes");
+  assert.equal(await refused("/tx/submit", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), 415);
+  assert.equal(await refused("/tx/submit", { method: "POST", headers: { "content-type": "application/cbor" }, body: new Uint8Array(40_000) }), 413, "transactions are at most 16 KB");
+  assert.equal(seen.length, n, "nothing refused reaches the provider");
+
+  let limited = 0;
+  for (let i = 0; i < 620; i++) if ((await fetch(`${base}/txs/aa${i}`)).status === 429) limited++;
+  assert.ok(limited > 0, "one client is rate limited");
+  http.close();
+  fake.close();
 }
 console.log("✓ all MCP tests passed");

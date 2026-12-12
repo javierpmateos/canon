@@ -40,6 +40,8 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
           VITE_STATIC: "1"
+          # Preprod through the public Canon server's /chain relay (it holds the provider key).
+          VITE_CHAIN_URL: https://canon-mcp-urmd.onrender.com/chain
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app/dist

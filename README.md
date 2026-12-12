@@ -19,7 +19,7 @@ saves the most.
 Built solo for the Cardano DevX Hackathon (December 2026).
 
 **Try it in the browser, nothing to install:** [javierpmateos.github.io/canon](https://javierpmateos.github.io/canon/)
-(demo mode: a simulated chain running the real validator; English, Spanish and Portuguese).
+(demo mode: a simulated chain running the real validator; with Lace or Eternl set to preprod, the real contracts on preprod; English, Spanish and Portuguese).
 
 ## Team
 
@@ -102,7 +102,7 @@ Three modes:
 - **Demo**: a simulated chain in the browser running the real validator. No keys needed. Also
   published on [GitHub Pages](https://javierpmateos.github.io/canon/) by `.github/workflows/pages.yml`.
 - **Devnet**: needs a running Yaci devnet.
-- **Wallet (preprod)**: a CIP-30 wallet (Eternl, Lace…) against the deployed contracts. Put a preprod provider key in `app/.env`, either Demeter's Blockfrost-compatible port (recommended by the organizers) or Blockfrost:
+- **Wallet (preprod)**: a CIP-30 wallet (Eternl, Lace…) against the deployed contracts. On GitHub Pages it goes through the `/chain` relay of the hosted Canon server (see `mcp/README.md`), which holds the key. Locally, put a preprod provider key in `app/.env`, either Demeter's Blockfrost-compatible port (recommended by the organizers) or Blockfrost:
 
 ```bash
 DEMETER_API_KEY=blockfrostXXXXXXXX      # or BLOCKFROST_PROJECT_ID=preprodXXXXXXXX

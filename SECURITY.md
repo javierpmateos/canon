@@ -167,6 +167,11 @@ repository at the prepayment-window version. Checked against the code:
   only checked the new pair against itself). The hosted MCP caches chain
   reads, rate-limits each client, caps request size and binds to localhost
   unless told otherwise. Each fix has a test (`mcp/test.ts`).
+- *Added after it:* the hosted server's `/chain` relay, so the GitHub Pages
+  app can use a browser wallet on preprod. It relays only the reads the app
+  makes and the submission of transactions the visitor signed in their own
+  wallet; it cannot sign or move funds, and the worst abuse is spending the
+  provider's free preprod quota, which the per-client and total limits bound.
 - *Not a flaw:* a third party could build `Return` or `Purchase` with its own
   wallet as the payer and receive the deposit as change, but only with the
   lessee's signature over that transaction body, outputs included: the lessee

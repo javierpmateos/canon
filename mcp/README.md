@@ -70,6 +70,19 @@ failing provider key turns the run red.
 
 Claude Code: `claude mcp add --transport http canon https://<service>.onrender.com/mcp`.
 
+## Chain relay for the hosted app
+
+The app on GitHub Pages is a static site, so it cannot hold a provider key.
+When the server has a key, `/chain/...` relays the Blockfrost calls a browser
+wallet session makes, adding the key on the way: reads of addresses, assets,
+blocks, epochs, transactions and scripts, and two writes, a transaction the
+visitor already signed (`tx/submit`, at most 32 KB) and the evaluation of one
+(`utils/txs/evaluate/utxos`). Every other path or method is refused before it
+reaches the provider. Each client is limited to 600 calls a minute, everyone
+together to 6000, and the tip and protocol parameters are cached briefly. The
+key never reaches the browser. `mcp/test.ts` checks all of this against a fake
+provider.
+
 ## Not here, on purpose
 
 No tool signs or submits. Paying, originating or defaulting stays in the app

@@ -260,7 +260,10 @@ export async function browserWalletSession(w: InstalledWallet): Promise<Session>
   const networkId = (await wallet.getNetworkId()) as 0 | 1;
   if (networkId !== 0) throw new Error(t("err.mainnet"));
   // Proxy de Vite → Blockfrost (o Demeter, compatible). La key no llega al navegador.
-  const provider = new BlockfrostProvider(`${origin()}/api/chain`) as unknown as GetProvider;
+  // En el sitio estático (GitHub Pages) no hay proxy de Vite: VITE_CHAIN_URL apunta
+  // al relay /chain del servidor público de Canon (mcp/server.ts), que tiene la key.
+  const chainUrl = (import.meta.env.VITE_CHAIN_URL as string | undefined) || `${origin()}/api/chain`;
+  const provider = new BlockfrostProvider(chainUrl) as unknown as GetProvider;
   const tip = realTip(provider);
   if ((await tip()) === null) {
     throw new Error(t("err.provider"));

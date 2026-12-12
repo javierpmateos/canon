@@ -99,6 +99,7 @@ const en = {
   "wallet.title": "Your wallet",
   "wallet.none": "No wallet found. Install Lace or Eternl and set it to preprod.",
   "static.local": "Needs the local server: clone the repo and run just frontend.",
+  "wallet.hosted": "Preprod through Canon’s public server. The first connection can take a minute while it wakes up.",
 
   "net.demo": "Simulated",
   "net.devnet": "Yaci devnet",
@@ -373,6 +374,7 @@ const es: Record<Key, string> = {
   "wallet.title": "Tu billetera",
   "wallet.none": "No detecto billeteras. Instalá Lace o Eternl y configurala en preprod.",
   "static.local": "Necesita el servidor local: cloná el repo y corré just frontend.",
+  "wallet.hosted": "Preprod a través del servidor público de Canon. La primera conexión puede tardar un minuto mientras despierta.",
   "net.demo": "Simulada",
   "net.devnet": "Yaci devnet",
   "net.wallet": "Preprod",
@@ -637,6 +639,7 @@ const pt: Record<Key, string> = {
   "wallet.title": "Sua carteira",
   "wallet.none": "Nenhuma carteira encontrada. Instale Lace ou Eternl e configure em preprod.",
   "static.local": "Precisa do servidor local: clone o repositório e rode just frontend.",
+  "wallet.hosted": "Preprod pelo servidor público do Canon. A primeira conexão pode levar um minuto enquanto ele acorda.",
   "net.demo": "Simulada",
   "net.devnet": "Yaci devnet",
   "net.wallet": "Preprod",

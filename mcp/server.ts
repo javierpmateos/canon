@@ -362,13 +362,26 @@ function readerFromEnv(): CanonReader {
   return new CanonReader(provider as unknown as Fetcher, dep);
 }
 
+/** The provider's Blockfrost-compatible API, for the /chain relay. */
+export type Upstream = { base: string; headers: Record<string, string> };
+
+function upstreamFromEnv(): Upstream {
+  const network = loadDeployment().network;
+  const blockfrost = envKey("BLOCKFROST_PROJECT_ID");
+  const demeter = envKey("DEMETER_API_KEY");
+  if (process.env.CHAIN_UPSTREAM) return { base: process.env.CHAIN_UPSTREAM, headers: {} };
+  return blockfrost
+    ? { base: `https://cardano-${network}.blockfrost.io/api/v0`, headers: { project_id: blockfrost } }
+    : { base: `https://${demeter}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`, headers: {} };
+}
+
 async function main() {
   const reader = readerFromEnv();
   if (!process.argv.includes("--http")) {
     await makeServer(reader).connect(new StdioServerTransport());
     return;
   }
-  startHttp(reader, Number(process.env.PORT ?? 8787));
+  startHttp(reader, Number(process.env.PORT ?? 8787), undefined, upstreamFromEnv());
 }
 
 const BROWSER_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -396,9 +409,95 @@ function allowed(ip: string): boolean {
   return ++h.n <= RATE_PER_MIN;
 }
 
+// ------------------------------------------------------------------ chain relay
+//
+// The app on GitHub Pages is a static site: it cannot hold the provider key.
+// /chain relays the few Blockfrost calls a browser wallet session makes, with
+// this server's key, so a visitor with Lace can use Canon on preprod with
+// nothing installed. Reads of chain data and the submission of transactions the
+// visitor already signed; nothing else. The key never reaches the browser.
+
+/** Reads the app makes (Mesh's BlockfrostProvider). */
+const CHAIN_GET = /^\/(addresses|assets|blocks|epochs|txs|scripts|accounts)\/[A-Za-z0-9_\-/]+$/;
+/** Writes: a signed transaction, or one to evaluate (the visitor's own, unsigned). */
+const CHAIN_POST: Record<string, { type: string; max: number }> = {
+  "/tx/submit": { type: "application/cbor", max: 32 * 1024 },
+  "/utils/txs/evaluate/utxos": { type: "application/json", max: 256 * 1024 },
+};
+/** Per client address, and for everyone together, per minute: a session polls the tip every few seconds. */
+const CHAIN_PER_IP = 600;
+const CHAIN_TOTAL = 6000;
+const chainHits = new Map<string, { from: number; n: number }>();
+let chainTotal = { from: 0, n: 0 };
+function chainAllowed(ip: string): boolean {
+  const now = Date.now();
+  if (now - chainTotal.from > 60_000) chainTotal = { from: now, n: 0 };
+  if (++chainTotal.n > CHAIN_TOTAL) return false;
+  const h = chainHits.get(ip);
+  if (!h || now - h.from > 60_000) {
+    if (chainHits.size > 10_000) chainHits.clear();
+    chainHits.set(ip, { from: now, n: 1 });
+    return true;
+  }
+  return ++h.n <= CHAIN_PER_IP;
+}
+/** The tip and the protocol parameters are what every session asks for most: keep them briefly. */
+const CHAIN_CACHE_MS: Record<string, number> = { "/blocks/latest": 2_000, "/epochs/latest/parameters": 60_000 };
+const chainCache = new Map<string, { at: number; status: number; type: string; body: Buffer }>();
+
+async function readBody(req: import("node:http").IncomingMessage, max: number): Promise<Buffer | null> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > max) return null;
+    parts.push(c as Buffer);
+  }
+  return Buffer.concat(parts);
+}
+
+async function relayChain(
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse,
+  upstream: Upstream,
+  sub: string,
+  query: string,
+) {
+  const send = (status: number, type: string, body: Buffer | string) => {
+    res.writeHead(status, { "content-type": type });
+    res.end(body);
+  };
+  let init: RequestInit;
+  if (req.method === "GET") {
+    if (!CHAIN_GET.test(sub) || sub.includes("..")) return send(404, "application/json", '{"error":"not relayed"}');
+    const ttl = CHAIN_CACHE_MS[sub];
+    const hit = ttl && !query ? chainCache.get(sub) : undefined;
+    if (hit && Date.now() - hit.at < ttl!) return send(hit.status, hit.type, hit.body);
+    init = { method: "GET", headers: upstream.headers };
+  } else if (req.method === "POST" && CHAIN_POST[sub]) {
+    const rule = CHAIN_POST[sub]!;
+    if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith(rule.type)) return send(415, "application/json", '{"error":"content type"}');
+    if (Number(req.headers["content-length"] ?? 0) > rule.max) return send(413, "application/json", '{"error":"too large"}');
+    const body = await readBody(req, rule.max);
+    if (!body) return send(413, "application/json", '{"error":"too large"}');
+    init = { method: "POST", headers: { ...upstream.headers, "content-type": rule.type }, body };
+  } else {
+    return send(405, "application/json", '{"error":"method"}');
+  }
+  try {
+    const r = await fetch(upstream.base + sub + query, { ...init, signal: AbortSignal.timeout(30_000) });
+    const body = Buffer.from(await r.arrayBuffer());
+    const type = r.headers.get("content-type") ?? "application/json";
+    if (req.method === "GET" && CHAIN_CACHE_MS[sub] && !query && r.ok) chainCache.set(sub, { at: Date.now(), status: r.status, type, body });
+    send(r.status, type, body);
+  } catch {
+    send(502, "application/json", '{"error":"upstream unavailable"}');
+  }
+}
+
 /** MCP over Streamable HTTP (stateless, JSON responses) at /mcp. Binds to
  * localhost unless HOST says otherwise (the hosted service sets 0.0.0.0). */
-export function startHttp(reader: CanonReader, port: number, host = process.env.HOST ?? (process.env.RENDER ? "0.0.0.0" : "127.0.0.1")) {
+export function startHttp(reader: CanonReader, port: number, host = process.env.HOST ?? (process.env.RENDER ? "0.0.0.0" : "127.0.0.1"), upstream?: Upstream) {
   return createServer(async (req, res) => {
     // CORS, so browser-based agents and inspectors can connect.
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -410,8 +509,17 @@ export function startHttp(reader: CanonReader, port: number, host = process.env.
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
       return void res.end("Canon MCP server (read only). Connect an MCP client to /mcp. https://github.com/javierpmateos/canon\n");
     }
-    if (path !== "/mcp") return void res.writeHead(404).end();
     const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+    if (upstream && path.startsWith("/chain/")) {
+      if (!chainAllowed(ip)) {
+        res.writeHead(429, { "retry-after": "60" });
+        return void res.end();
+      }
+      const url = req.url ?? "/";
+      const q = url.indexOf("?");
+      return void (await relayChain(req, res, upstream, path.slice("/chain".length), q < 0 ? "" : url.slice(q)));
+    }
+    if (path !== "/mcp") return void res.writeHead(404).end();
     if (!allowed(ip)) {
       res.writeHead(429, { "retry-after": "60" });
       return void res.end();

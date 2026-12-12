@@ -98,9 +98,8 @@ export function Connect({
         <div className="connect-card is-list">
           <span className="cc-kicker">{t("wallet.kicker")}</span>
           <span className="cc-title">{t("wallet.title")}</span>
-          {STATIC ? (
-            <span className="cc-body">{t("static.local")}</span>
-          ) : wallets.length === 0 ? (
+          {STATIC && <span className="cc-body">{t("wallet.hosted")}</span>}
+          {wallets.length === 0 ? (
             <span className="cc-body">{t("wallet.none")}</span>
           ) : (
             <ul className="cc-wallets">
