@@ -8,6 +8,7 @@ import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 
 /** A one-minute explainer (1080p), one file per language (public/video). */
 const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
+const posterFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.jpg`;
 
 /** Sitio estático (GitHub Pages): sin servidor de Vite no hay proxies, solo funciona la demo. */
 const STATIC = import.meta.env.VITE_STATIC === "1";
@@ -42,13 +43,15 @@ export function Connect({
           <li>{t("about.step2")}</li>
           <li>{t("about.step3")}</li>
         </ol>
-        <button className="btn btn-sm about-video" type="button" onClick={() => setVideo(true)}>
-          {t("about.video")}
+        <button className="video-teaser" type="button" onClick={() => setVideo(true)} aria-label={t("about.video")}>
+          <img src={posterFor(lang)} alt="" width={480} height={270} />
+          <span className="vt-play" aria-hidden="true" />
+          <span className="vt-label">{t("about.video")}</span>
         </button>
         {video && (
           <div className="video-modal" role="dialog" aria-modal="true" aria-label={t("about.video")} onClick={() => setVideo(false)}>
             <div className="video-box" onClick={(e) => e.stopPropagation()}>
-              <video key={lang} src={videoFor(lang)} controls autoPlay muted playsInline />
+              <video key={lang} src={videoFor(lang)} poster={posterFor(lang)} controls autoPlay muted playsInline />
               <button className="btn btn-sm" type="button" onClick={() => setVideo(false)}>
                 {t("about.videoClose")}
               </button>

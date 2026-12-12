@@ -1068,9 +1068,63 @@ input:focus {
 .inv-price { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.35rem; font-size: 0.85rem; }
 .inv-price input { width: 8rem; }
 
-/* The 45-second explainer on the start screen. */
-.about-video {
-  margin: 0.4rem auto 0.2rem;
+/* The one-minute explainer on the start screen: a large preview with a play button. */
+.video-teaser {
+  position: relative;
+  display: block;
+  width: min(480px, 100%);
+  margin: 1.2rem auto 1rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #060a13;
+  cursor: pointer;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), 0 0 0 0 color-mix(in srgb, var(--accent) 30%, transparent);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.video-teaser img {
+  display: block;
+  width: 100%;
+  height: auto;
+  opacity: 0.88;
+}
+.video-teaser:hover,
+.video-teaser:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.vt-play {
+  position: absolute;
+  left: 1rem;
+  bottom: 0.75rem;
+  z-index: 1;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.vt-play::after {
+  content: "";
+  position: absolute;
+  left: 21px;
+  top: 16px;
+  border-style: solid;
+  border-width: 10px 0 10px 16px;
+  border-color: transparent transparent transparent #06231b;
+}
+.vt-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2.2rem 1rem 1.05rem 5.2rem;
+  text-align: left;
+  background: linear-gradient(transparent, rgba(4, 7, 15, 0.95) 55%);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.95rem;
 }
 .video-modal {
   position: fixed;
