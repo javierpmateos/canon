@@ -16,7 +16,12 @@
     "scriptAddress": "addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx",
     "policyId": "2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749"
   },
-  "demoLeases": [],
+  "demoLeases": [
+    {
+      "leaseId": "cad2bcc018c7d019dc9124116f536e329650d5ef9e9796b7906e23cf",
+      "originateTx": "60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4"
+    }
+  ],
   "supersededCanon": [
     {
       "scriptAddress": "addr_test1wqfwhyhhhqe5qqjl5wp8le60mhlfylh77sgv3eeh20ptamqewn3vw",
