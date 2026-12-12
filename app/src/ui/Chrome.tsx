@@ -6,7 +6,7 @@ import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
 import { BrandMark } from "./Glyph";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 
-/** A 45-second explainer, one file per language (public/video). */
+/** A one-minute explainer (1080p), one file per language (public/video). */
 const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
 
 /** Sitio estático (GitHub Pages): sin servidor de Vite no hay proxies, solo funciona la demo. */
