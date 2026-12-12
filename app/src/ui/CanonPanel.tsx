@@ -260,8 +260,25 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
   const [payoutTo, setPayoutTo] = useState<Record<string, string>>({});
   const [tokenPrice, setTokenPrice] = useState<Record<string, string>>({});
 
+  // A guide for the demo and the devnet, where one wallet plays every role.
+  const step = view.kind !== "live" ? 1 : leases.length === 0 ? 2 : leases.some((l) => l.datum.paid > 0) ? 4 : 3;
+  const guide = session.mode !== "wallet" && (
+    <div className="guide" role="note">
+      <p className="guide-title">{t(step === 4 ? "g.done" : "g.title")}</p>
+      <ol>
+        {([1, 2, 3] as const).map((n) => (
+          <li key={n} className={n < step ? "g-done" : n === step ? "g-now" : ""}>
+            <b>{n < step ? "✓" : n}</b> <span>{t(`g.s${n}`)}</span>
+          </li>
+        ))}
+      </ol>
+      <small className="muted">{t(step <= 3 ? (`g.h${step}` as "g.h1") : "g.h4")}</small>
+    </div>
+  );
+
   return (
     <div className="canon">
+      {guide}
       {protocol}
 
       {api && (

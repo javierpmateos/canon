@@ -1343,3 +1343,20 @@ input:focus {
   .stats-row .stat b { white-space: normal; }
   .stats-group { padding: 1rem 1.1rem; }
 }
+.guide {
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+}
+.guide-title { margin: 0 0 0.6rem; font-weight: 600; }
+.guide ol { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
+.guide li { display: flex; align-items: center; gap: 0.45rem; color: var(--muted); font-size: 0.92rem; }
+.guide li b {
+  display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  border: 1px solid var(--line); font-size: 0.8rem;
+}
+.guide li.g-now { color: inherit; font-weight: 600; }
+.guide li.g-now b { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.guide li.g-done b { color: var(--accent); border-color: var(--accent); }
