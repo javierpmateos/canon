@@ -158,9 +158,9 @@ export function Trust() {
       <h3 id="trust-title">{t("trust.title")}</h3>
       <p className="muted">{t("trust.body")}</p>
       <div className="trust-row">
-        <div className="stat"><b><CountUp value={164} /></b><span>{t("trust.tests")}</span></div>
+        <div className="stat"><b><CountUp value={166} /></b><span>{t("trust.tests")}</span></div>
         <div className="stat"><b><CountUp value={204} /></b><span>{t("trust.mutants")}</span></div>
-        <div className="stat"><b><CountUp value={2} /></b><span>{t("trust.reviews")}</span></div>
+        <div className="stat"><b><CountUp value={3} /></b><span>{t("trust.reviews")}</span></div>
         <div className="stat"><b>100 %</b><span>{t("trust.open")}</span></div>
       </div>
       <p className="about-more">

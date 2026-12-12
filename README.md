@@ -168,8 +168,8 @@ components at the end of this file.
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`c960ae7a1ffa6842eff82a3bb29ab713d39a700c323cae74c76f140b`](https://preprod.cardanoscan.io/tokenPolicy/c960ae7a1ffa6842eff82a3bb29ab713d39a700c323cae74c76f140b) |
-| Canon lease address | [`addr_test1wrykptn6rlaxssh0lq4rhv56kufa8xnspseretn5cah3gzc8wnlz5`](https://preprod.cardanoscan.io/address/addr_test1wrykptn6rlaxssh0lq4rhv56kufa8xnspseretn5cah3gzc8wnlz5) |
+| Canon script hash = lease policy id | [`7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0`](https://preprod.cardanoscan.io/tokenPolicy/7d8d833428fedcf265e9dcf7f665f29dd69906f81ee63095ca3a38e0) |
+| Canon lease address | [`addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0`](https://preprod.cardanoscan.io/address/addr_test1wp7cmqe59rldeun9a8w00an972wadxgxlq0wvvy4egar3cqky9tu0) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
@@ -177,11 +177,11 @@ components at the end of this file.
 | Installment 1 paid from the CLI, inside the window | [`290d586d…1b98`](https://preprod.cardanoscan.io/transaction/290d586d310cb38a9336215d2ddc013d8dd8c1603988abd847e8c20e85781b98) |
 | Installment 2 paid with Lace from the app; the lease stays active at 2/3, and installment 3 is payable only once its window opens | [`488dfa54…88e1`](https://preprod.cardanoscan.io/transaction/488dfa54983c68ad03a495e54d967bfd5cdfb4c796dbb29f4487568d3d1b88e1) |
 
-The validator was redeployed three times: after the independent review (R1,
-R2), for two-party origination (R5) and for the prepayment window, see
+The validator was redeployed four times: after the independent review (R1,
+R2), for two-party origination (R5), for the prepayment window and for R6, see
 [`SECURITY.md`](SECURITY.md). The same Settings serve the current validator.
-The earlier ones, at policies `12eb92f7…beec`, `ed2feaca…99e0` and
-`0fa85c25…4f24`, each with a demo lease paid twice, are superseded and kept in
+The earlier ones, at policies `12eb92f7…beec`, `ed2feaca…99e0`,
+`0fa85c25…4f24` and `c960ae7a…140b`, each with a demo lease paid twice, are superseded and kept in
 `deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
@@ -190,16 +190,16 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **194 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **196 Aiken tests.** 34 cover the paths a real lease takes and the exact
   edge of every rule. 17 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  22 come from two reviews (below). 13 pin the prepayment window, including a
+  22 come from two reviews (below) and 2 from a third (R6). 13 pin the prepayment window, including a
   late payment that tries to look on time through a wide validity interval.
-  The other 30 are the template's. Aiken's summary reports 1877 checks,
+  The other 30 are the template's. Aiken's summary reports 1879 checks,
   because each property counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
@@ -289,6 +289,10 @@ AI assistants were used during development.
   prepayment window proposed back to ERC-8348 ("implementations MAY restrict
   payment of installments not yet due to a window fixed at origination;
   overdue installments MUST remain payable").
+- **An expiry for the purchase option.** After the last installment nothing
+  forces the lessee to buy or return, so the deposit can stay locked and the
+  lessor has no on-chain remedy; a deadline after which the lessor may close
+  the lease would settle it.
 - **Early payoff and late fees** as lease terms (today an installment paid
   ahead is paid in full, with no discount, and there are no late fees).
 - **Agents**: `Pay` is open to anyone, so a servicing agent can pay

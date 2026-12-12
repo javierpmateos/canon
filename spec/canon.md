@@ -94,11 +94,15 @@ the script address (no reference script) whose datum has `lease_id = id`,
 `paid = 0`, no default, `origin_index = index`; the terms are sane
 (installment, installments, period > 0, grace, price ≥ 0, termination delay
 > 0, tolerance ≥ 2 if indexed, prepayment window ≥ 0 if set); the payout is payable; the lease output holds
-no lessor token; the lessee signs. **Two parties:** the payout is a key address
+its state token and no other Canon token (no lessor token, its own or another
+lease's); the lessee signs. **Two parties:** the payout is a key address
 whose key signs too and receives the lessor token, so whoever collects holds
 the lessor position and agreed to it.
 
 Every spend of a lease checks that the spent UTxO carries its state token.
+"Lessor" below means the lease's lessor token is in an input that is not at
+the Canon script (a lease UTxO, spendable by anyone through `Pay`, never
+lends its contents any authority).
 When the lease continues, there is exactly one output with the state token, at
 the **same address** (stake part included), with the **same value** and the
 expected datum.

@@ -509,7 +509,8 @@ export function startHttp(reader: CanonReader, port: number, host = process.env.
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
       return void res.end("Canon MCP server (read only). Connect an MCP client to /mcp. https://github.com/javierpmateos/canon\n");
     }
-    const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0]!.trim();
+    // The hosting proxy appends the client's address last; earlier entries come from the client.
+    const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",").at(-1)!.trim();
     if (upstream && path.startsWith("/chain/")) {
       if (!chainAllowed(ip)) {
         res.writeHead(429, { "retry-after": "60" });

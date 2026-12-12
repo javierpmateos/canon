@@ -42,9 +42,10 @@ validator canon(settings_policy: PolicyId, settings_name: AssetName) {
           // The state token starts its life locked at this very script.
           out.address.payment_credential == Script(policy_id),
           out.reference_script == None,
-          // The lessor token leaves with the lessor, never inside the lease:
-          // locked in the lease input it would let anyone act as the lessor.
-          quantity_of(out.value, policy_id, lessor) == 0,
+          // The lease carries its state token and no other Canon token. A
+          // lessor token (its own or another lease's) locked in a lease input,
+          // which anyone can spend with Pay, would let anyone act as that lessor.
+          dict.to_pairs(tokens(out.value, policy_id)) == [Pair(state, 1)],
           // Installments must have somewhere to go.
           logic.payable(lease.payout),
           lease.lease_id == id,

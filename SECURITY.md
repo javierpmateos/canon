@@ -30,9 +30,9 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 13 for the prepayment window + 17 property-based, all pass |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 2 for R6 + 13 for the prepayment window + 17 property-based, all pass |
 | Lifecycle fuzz (seed 20261211, 40 runs) | About 500 actions, 89 tampered payments and 5 payments before their prepayment window: the validator agreed with the model on every one |
-| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md) |
+| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md). Run before R6; each of the two R6 checks has a test that fails without it |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; a lease with a prepayment window: payment → default → termination |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 
@@ -93,6 +93,23 @@ Tests: `two_party_without_the_lessors_signature`,
 `two_party_lessor_paid_but_token_kept` (an output reaches the lessor's key,
 but the token goes elsewhere) was added when mutation testing showed that
 part of the rule unguarded.
+
+**R6. Another lease's lessor token locked inside a lease (follow-up to R2).**
+The R2 fix only refused a lease's *own* lessor token in its UTxO. An
+origination could still lock the lessor token of a different lease X inside a
+new lease Y. Lease Y is spendable by anyone through `Pay`, and the lessor check
+accepted the token in any input, so whoever paid an installment of Y could, in
+the same transaction, act as X's lessor: redirect X's payout to itself, declare
+default or terminate. It needs the holder of lessor token X to put it there, so
+it is a trap for a careless or tricked holder rather than a direct theft, but
+the effect is total loss of X's lessor position. Two fixes, each guarded by its
+own test: `Originate` now requires the lease output to carry exactly its state
+token and no other Canon token, and a lessor token held in an input at the
+Canon script no longer counts as the lessor's presence. Tests:
+`attack_originate_with_another_leases_lessor_token`,
+`attack_lessor_token_inside_a_lease_authorises_nobody` (both accepted, i.e.
+the attack worked, before the fix). The same reasoning applies to any script
+UTxO that anyone can spend (see *Accepted by design*).
 
 **C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
 of the index was judged at the window's lower bound. A lessor could build a
@@ -189,6 +206,12 @@ repository at the prepayment-window version. Checked against the code:
 - **Burning a lessor token is always allowed.** It gives up the lessor
   position (no one can then declare default or redirect payments). The lease
   still runs and closes normally.
+- **The lessor token is authority wherever it sits.** Holding it in an input
+  is what makes a transaction the lessor's. Outside Canon (R6), a lessor token
+  placed in a script UTxO that third parties can spend (a DEX order, a vault,
+  a lending pool) lets whoever spends that UTxO act as the lessor in the same
+  transaction. Integrations should keep it in a key wallet or in a script that
+  only its owner can spend.
 - **Pausing originations never blocks payments.**
 - **Fail-closed history.** With only two observations kept, a newly launched
   Settings blocks defaults on indexed leases for one grace period.

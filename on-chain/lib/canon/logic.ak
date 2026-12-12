@@ -216,10 +216,17 @@ pub fn burns_state(mint: Assets, policy: PolicyId, id: ByteArray) -> Bool {
 }
 
 /// The lessor token is in some input: its holder authorises the transaction.
+/// Inputs at a Canon script do not count: a lease UTxO can be spent by anyone
+/// (Pay), so a lessor token inside one would authorise anyone.
 pub fn lessor_present(tx: Transaction, policy: PolicyId, id: ByteArray) -> Bool {
   list.any(
     tx.inputs,
-    fn(i) { quantity_of(i.output.value, policy, lessor_name(id)) >= 1 },
+    fn(i) {
+      and {
+        i.output.address.payment_credential != Script(policy),
+        quantity_of(i.output.value, policy, lessor_name(id)) >= 1,
+      }
+    },
   )
 }
 
