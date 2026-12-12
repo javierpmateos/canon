@@ -42,6 +42,10 @@ export function Connect({
           <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
             {t("about.more")}
           </a>
+          <br />
+          <a href="https://canon-mcp-urmd.onrender.com/mcp" target="_blank" rel="noreferrer">
+            {t("about.agents")} →
+          </a>
         </p>
         <h2>{t("connect.title")}</h2>
         <p className="muted">{t("connect.sub")}</p>
