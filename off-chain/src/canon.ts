@@ -667,6 +667,49 @@ export class CanonContract {
     if (from <= lapse) throw new Error(`Too early: the purchase option lapses at ${new Date(firstSlotAfter(lapse)).toISOString()}`);
   }
 
+  /**
+   * Buy the lessor position of a lease in one transaction (atomic assignment).
+   * The wallet is the buyer: it pays `price` (lovelace) to the seller, receives
+   * the lessor token, and becomes the payout (`SetPayout`), all at once, so the
+   * installments follow the token from the next one on. Bought without the
+   * payout change, the token would carry the lessor's rights while the
+   * installments kept going to the seller.
+   *
+   * The seller's UTxO holding the token is spent here, so the seller co-signs
+   * the built transaction (`built.sign({ signers: sellerWallet })`), as the
+   * lessor does at origination; everything else in that UTxO goes back to the
+   * seller together with the price. No validator change is involved: the lease
+   * sees a `SetPayout` authorised by its lessor token.
+   */
+  async buyLessorPosition(
+    lease: Lease,
+    p: { sellerAddress: string; price: bigint; buyerAddress: string; payout?: string },
+  ): Promise<BuiltTx> {
+    const d = lease.datum;
+    if (d.paid >= d.terms.installments) throw new Error("This lease is fully paid: no installments left to buy");
+    if (p.price <= 0n) throw new Error("The price must be positive");
+    const unit = this.lessorUnit(d.leaseId);
+    const tokenUtxo = (await this.input.provider.fetchAddressUTxOs(p.sellerAddress)).find((u) => valueOf(u)[unit] === 1n);
+    if (!tokenUtxo) throw new Error("The seller does not hold the lessor token of that lease");
+    const sellerKey = keyHashOfAddress(tokenUtxo.output.address);
+    if (!sellerKey) throw new Error("The seller must hold the lessor token at a key address");
+    const payout = p.payout ?? p.buyerAddress;
+    // The seller gets back everything its UTxO held except the token, plus the price.
+    const { [unit]: _token, ...rest } = valueOf(tokenUtxo);
+    const sellerValue = { ...rest, lovelace: (rest.lovelace ?? 0n) + p.price };
+    return this.builder.build(
+      [
+        this.spendLease(lease, SetPayout(payout)),
+        spend.pubKey({ utxo: tokenUtxo, label: "lessor token (seller)" }),
+        this.continuing(lease, { ...d, payout }),
+        output({ address: tokenUtxo.output.address, value: sellerValue, label: "seller: price and change" }),
+        output({ address: p.buyerAddress, value: { [unit]: 1n }, label: "lessor token (buyer)" }),
+        guard.pubKey({ keyHash: sellerKey }),
+      ] as never,
+      { payer: this.input.wallet },
+    );
+  }
+
   /** Lessor-token holder redirects future payments. */
   async setPayout(lease: Lease, payout: string): Promise<BuiltTx> {
     const d = lease.datum;

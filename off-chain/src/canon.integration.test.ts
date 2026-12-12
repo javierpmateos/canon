@@ -44,7 +44,7 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
 }
 
 (canRun ? describe : describe.skip)("Canon lease lifecycle on a Yaci devnet", () => {
-  it("originates, defaults, cures, completes, purchases — terminates a second lease, and charges a late fee then expires a third", async () => {
+  it("originates, defaults, cures, completes, purchases — terminates a second lease, sells a third, charges it a late fee and lets its new lessor close it", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
     async function party() {
@@ -190,6 +190,18 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
     await orig3.built.sign({ signers: lessor.wallet });
     await waitForTx(provider, await signAndSubmit(orig3.built));
     let lease3 = await poll("third lease originated", () => asLessor.lease(orig3.leaseId), (l) => l !== undefined);
+
+    // A buyer takes over the lessor position in one transaction: it pays the
+    // lessor 15 ada, receives the lessor token and becomes the payout. The
+    // seller co-signs, since its UTxO holding the token is spent.
+    const buyer = await party();
+    const asBuyer = new CanonContract({ provider, network, wallet: buyer.wallet, settings: settings.ref });
+    const sale = await asBuyer.buyLessorPosition(lease3!, { sellerAddress: lessor.address, price: 15_000_000n, buyerAddress: buyer.address });
+    await sale.sign({ signers: lessor.wallet });
+    await waitForTx(provider, await signAndSubmit(sale));
+    lease3 = await poll("lessor position sold", () => asBuyer.lease(orig3.leaseId), (l) => l?.datum.payout === buyer.address);
+    // The seller no longer holds the position; the buyer does.
+    await expect(asLessor.setPayout(lease3!, lessor.address)).rejects.toThrow("does not hold the lessor token");
     expect(lease3!.datum.terms.lateFee).toBe(3_000_000n);
     expect(await asLessee.amountDue(lease3!, "installment", await chainTime(provider))).toBe(23_000_000n);
     // The lessor cannot close it while the installment is unpaid.
@@ -197,7 +209,10 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
     await waitForTx(provider, await signAndSubmit(await asLessee.pay(lease3!, await chainTime(provider))));
     lease3 = await poll("late installment paid", () => asLessor.lease(orig3.leaseId), (l) => l?.datum.paid === 1);
     expect(leaseStatus(lease3!.datum, await chainTime(provider)).expirableFrom).not.toBeNull();
-    await waitForTx(provider, await signAndSubmit(await asLessor.expire(lease3!, await chainTime(provider))));
+    // The late installment went to the buyer, tagged for this lease.
+    const toBuyer = await provider.fetchAddressUTxOs(buyer.address);
+    expect(toBuyer.some((u) => u.output.plutusData && BigInt(u.output.amount.find((a) => a.unit === "lovelace")!.quantity) === 23_000_000n)).toBe(true);
+    await waitForTx(provider, await signAndSubmit(await asBuyer.expire(lease3!, await chainTime(provider))));
     await poll("third lease closed after the option lapsed", () => asLessor.lease(orig3.leaseId), (l) => l === undefined);
   }, 600_000);
 });

@@ -63,6 +63,14 @@ Built solo for the Cardano DevX Hackathon (December 2026).
   nor during a recovery grace after it comes back. A lessee who could not pay
   is never defaulted for it. These are the rules adopted for ERC-8348 in
   ethereum/ERCs PR #2140, here checked on chain.
+- **Selling the lessor position in one transaction.** Buying the lessor token
+  alone would hand over the lessor's rights while the installments kept going
+  to the seller. `buyLessorPosition` (off-chain) does the sale atomically: the
+  buyer pays the price, receives the token and becomes the payout through
+  `SetPayout`, in one transaction both parties sign. It needs no validator
+  change, and the devnet test sells a lease to a third wallet, whose payout
+  then receives the next (late) installment, and which then closes the lease
+  as its new lessor.
 - **Why eUTxO fits.** A lease is a self-contained object with its own state
   and value. Payments to different leases never contend. The lessor token
   makes positions composable with any wallet, DEX or vault, with no approvals.
@@ -180,9 +188,9 @@ components at the end of this file.
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `10432954…6aa6` originated (both sign; prepayment window of 60 days) | [`19ef1386…7ea6`](https://preprod.cardanoscan.io/transaction/19ef1386ea8c1042dafd5b0507e40f781d1e1492ce102940c712e613f7097ea6) |
-| Installment 1 paid from the CLI, inside the window | [`27a08bfd…b433`](https://preprod.cardanoscan.io/transaction/27a08bfd6514fdad0c683ec486c998dbff5714428cf89e14574139ad355bb433) |
-| Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (13 Dec 2026, 20:19 UTC) | [`a5099183…173c`](https://preprod.cardanoscan.io/transaction/a5099183038ba784094e314a65e679a1651d566f53fa95fa75348f3fe2f1173c) |
+| Demo lease `cad2bcc0…23cf` originated (both sign; prepayment window of 60 days, late fee 0.5 ada after a 5-day grace, 30 days to buy or return after the last installment) | [`60ad1753…13f4`](https://preprod.cardanoscan.io/transaction/60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4) |
+| Installment 1 paid from the CLI, inside the window | [`88a88d98…cb7c`](https://preprod.cardanoscan.io/transaction/88a88d981ecda0216bceb37eaea46df3b87ea0e58c8152b2a23ecb618429cb7c) |
+| Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (13 Dec 2026, 22:32 UTC) | [`fe7a5720…fa41`](https://preprod.cardanoscan.io/transaction/fe7a5720048faae6e2374d066cc791531362fbfd652d265fa853e9ca6e3bfa41) |
 
 The validator was redeployed five times: after the independent review (R1,
 R2), for two-party origination (R5), for the prepayment window, for R6 and
@@ -295,9 +303,15 @@ AI assistants were used during development.
 - **The index from a verifiable feed** (a Cardano oracle such as Orcfax
   reading the official UVA and CER series), with a multisig publisher and a
   cap on each change.
-- **The lessor token as a regulated asset**: an atomic assignment that moves
-  the token and the payout together, and transfer rules (CIP-113 programmable
-  tokens) for portfolios sold under the CNV's tokenization regime.
+- **A secondary market AI agents can read**: listings of lessor tokens on
+  chain (a market script that sells a position only through the atomic
+  assignment above, and never lends the token's authority to whoever spends
+  the listing, the lesson of R6), exposed through the MCP server so an agent
+  can compare leases by yield, arrears and asset, and propose a purchase for
+  its user to sign.
+- **The lessor token as a regulated asset**: transfer rules (CIP-113
+  programmable tokens) for portfolios sold under the CNV's tokenization
+  regime.
 - **A CIP** for on-chain financial leases, following ERC-8348, and the
   prepayment window proposed back to ERC-8348 ("implementations MAY restrict
   payment of installments not yet due to a window fixed at origination;

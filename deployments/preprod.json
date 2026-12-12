@@ -19,7 +19,11 @@
   "demoLeases": [
     {
       "leaseId": "cad2bcc018c7d019dc9124116f536e329650d5ef9e9796b7906e23cf",
-      "originateTx": "60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4"
+      "originateTx": "60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4",
+      "payments": [
+        "88a88d981ecda0216bceb37eaea46df3b87ea0e58c8152b2a23ecb618429cb7c",
+        "fe7a5720048faae6e2374d066cc791531362fbfd652d265fa853e9ca6e3bfa41"
+      ]
     }
   ],
   "supersededCanon": [
