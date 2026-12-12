@@ -1083,11 +1083,14 @@ input:focus {
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), 0 0 0 0 color-mix(in srgb, var(--accent) 30%, transparent);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.video-teaser img {
+.video-teaser img,
+.video-teaser video {
   display: block;
   width: 100%;
   height: auto;
-  opacity: 0.88;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  pointer-events: none;
 }
 .video-teaser:hover,
 .video-teaser:focus-visible {

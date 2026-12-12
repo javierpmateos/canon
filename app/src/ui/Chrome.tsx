@@ -8,6 +8,10 @@ import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
 /** A one-minute explainer (1080p), one file per language (public/video). */
 const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
 const posterFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.jpg`;
+/** An 8-second silent loop for the preview card (big, schematic), and its last frame. */
+const teaserFor = (lang: string) => `${import.meta.env.BASE_URL}video/teaser-${lang}.mp4`;
+const teaserPosterFor = (lang: string) => `${import.meta.env.BASE_URL}video/teaser-${lang}.jpg`;
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Sitio estático (GitHub Pages): sin servidor de Vite no hay proxies, solo funciona la demo. */
 const STATIC = import.meta.env.VITE_STATIC === "1";
@@ -37,7 +41,11 @@ export function Connect({
       <div className="connect-hero">
         <div className="hero-split">
           <button className="video-teaser" type="button" onClick={() => setVideo(true)} aria-label={t("about.video")}>
-            <img src={posterFor(lang)} alt="" width={960} height={540} />
+            {reducedMotion() ? (
+              <img src={teaserPosterFor(lang)} alt="" width={1280} height={720} />
+            ) : (
+              <video key={lang} src={teaserFor(lang)} poster={teaserPosterFor(lang)} autoPlay muted loop playsInline aria-hidden="true" />
+            )}
             <span className="vt-play" aria-hidden="true" />
             <span className="vt-label">{t("about.video")}</span>
           </button>
