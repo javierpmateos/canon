@@ -14,7 +14,7 @@ the hackathon. It is declared in the README.
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
 | Prepayment window | Each edge of the window, its interaction with paying late, and a late payment trying to look on time through a wide interval | `on-chain/validators/canon_prepay.test.ak` |
 | Independent review | A separate AI agent that had not written the code reviewed the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
-| Secondary market | The same phases for `market.ak`: attacks, properties, composition with Canon in one transaction, an independent audit, mutation testing and a differential fuzzer | `on-chain/validators/market*.test.ak`, `app/security/market-fuzz.ts` |
+| Secondary market | The same phases for `market.ak`: attacks, properties, composition with Canon in one transaction, an independent review by an AI agent (not an external audit), mutation testing and a differential fuzzer | `on-chain/validators/market*.test.ak`, `app/security/market-fuzz.ts` |
 | Integration | The full lifecycle on a Yaci devnet with two parties, the market on the devnet (list, buy with `SetPayout`, the next installment to the buyer, cancel), and in the browser against the compiled validators | `off-chain/src/canon.integration.test.ts`, `off-chain/src/market.integration.test.ts` |
 
 ```bash
@@ -189,7 +189,7 @@ Each one now has a test, and the mutant it let through is now killed.
   zero quantity in a transaction's mint field, so these accept the same
   transactions.
 
-**Off-chain and MCP review (not counted among the five validator reviews).** A separate AI agent read the
+**Off-chain and MCP review (not counted among the five validator reviews: the first, R1–R4; the second, R5; the third, R6; the fourth, R7; and the market's, M1–M7).** A separate AI agent read the
 repository at the prepayment-window version. Checked against the code:
 - *Fixed:* the MCP labelled every amount as ada, but a lease may be paid in a
   native token. Amounts now carry their unit, and `canon_yield` refuses

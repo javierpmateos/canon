@@ -237,7 +237,7 @@ export function MarketPanel(p: Props) {
       ) : (
         <p className="small muted">{t("mk.boughtWait")}</p>
       )}
-      {session.demo && <p className="small muted">{t("mk.boughtDemo")}</p>}
+      {session.demo?.role === "investor" && <p className="small muted">{t("mk.boughtDemo")}</p>}
     </div>
   );
 

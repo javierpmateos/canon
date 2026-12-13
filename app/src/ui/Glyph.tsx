@@ -19,7 +19,7 @@ function Seal({ hash, size, title }: { hash: string; size: number; title?: strin
   const f = hashFloats(hash, 3);
   const r = 15;
   return (
-    <svg className="glyph glyph-seal" width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={title ?? "sello"}>
+    <svg className="glyph glyph-seal" width={size} height={size} viewBox="0 0 40 40" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
       <circle cx="20" cy="20" r="18" className="g-ring" />
       {bits.map((b, i) => {
@@ -48,7 +48,7 @@ function PunchCard({ hash, size, title }: { hash: string; size: number; title?: 
   const bits = hashBits(hash, cols * rows);
   const w = size * 1.45;
   return (
-    <svg className="glyph glyph-card" width={w} height={size} viewBox="0 0 58 40" role="img" aria-label={title ?? "tarjeta"}>
+    <svg className="glyph glyph-card" width={w} height={size} viewBox="0 0 58 40" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
       <path d="M2 2 H50 L56 8 V38 H2 Z" className="g-card" />
       {bits.map((b, i) => {
@@ -74,7 +74,7 @@ function Constellation({ hash, size, title }: { hash: string; size: number; titl
   });
   const order = [0, 2, 1, 3, 5, 4].map((i) => pts[(i + Math.floor(f[12]! * 6)) % 6]!);
   return (
-    <svg className="glyph glyph-stars" width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={title ?? "constelación"}>
+    <svg className="glyph glyph-stars" width={size} height={size} viewBox="0 0 40 40" role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
       {title && <title>{title}</title>}
       <circle cx="20" cy="20" r="19" className="g-orbit" />
       <polyline points={order.map((p) => p.join(",")).join(" ")} className="g-line" />

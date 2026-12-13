@@ -131,7 +131,7 @@ US$ 7.8 B | tokenized credit on chain, of US$ 41 B in real-world assets [S5][S6]
 - **Deployed on preprod**: Canon validator, contracts-library Settings with an index, a demo lease signed by both parties, 2 installments paid (one with Lace from GitHub Pages).
 - **Redeployed six times** as review fixes and new terms landed; every earlier deployment is kept on record.
 - **Hosted MCP server live**, reading preprod; the app's start screen reads live numbers through it.
-- **Canon Market live on preprod**: validator (1% fee enforced by the script), app tab, off-chain SDK and 4 MCP tools. First sale: tx `2c65c66d…cb40`, 1% to the treasury.
+- **Canon Market live on preprod**: validator (1% fee enforced by the script), app tab, off-chain SDK and 4 MCP tools. First sale, a test within one wallet: tx `2c65c66d…cb40`.
 - **Design pedigree**: follows ERC-8348 (Financial Lease), authored by the same developer, merged as Draft in ethereum/ERCs.
 
 No users, partners or revenue yet.
