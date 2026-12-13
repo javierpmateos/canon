@@ -62,7 +62,7 @@ Exit | purchase, return, termination after default, or expiry of the option
 - **317 validator tests** (214 Canon, 103 Market): over 100 attacks, 37 property-based, 12 that run both validators on one transaction.
 - **Mutation testing**: 270 mutants; every one that compiles is killed except **4 equivalent** in Canon. Market: **38 of 38**.
 - **Differential fuzzing** against independent models: lifecycle (40 runs) and market (380 runs, **2,992 tampered transactions, all rejected**).
-- **Five independent reviews**: R1–R7 in Canon, M1–M5 in the market fixed before deployment; CI runs it all on every push.
+- **Five independent reviews by AI agents** that had not seen the code: R1–R7 in Canon, M1–M5 in the market fixed before deployment; CI runs it all on every push.
 - Trust declared: the index publisher, as any oracle. Bounded on chain: no zero index, defaults wait while it is stale.
 
 Details: SECURITY.md
