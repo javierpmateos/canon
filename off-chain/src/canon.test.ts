@@ -1,4 +1,5 @@
-import { serializeData } from "@meshsdk/core";
+import { MeshTxBuilder, serializeData, type UTxO } from "@meshsdk/core";
+import { buildEnterpriseAddress, buildRewardAddress } from "@meshsdk/core-cst";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,6 +17,9 @@ import {
   indexGate,
   lateAfter,
   optionLapsesAt,
+  CanonContract,
+  checkLessorSale,
+  type Lease,
 } from "./canon.js";
 import { canonSettingsData, decodeCanonSettings, withIndex } from "./canon-settings.js";
 
@@ -168,5 +172,92 @@ describe("index liveness gate (mirrors the Aiken boundary tests)", () => {
     const fixed = withIndex({ ...cfg(5_000, 10_000), index: 0n }, 1_000n, 20_000);
     expect(fixed.indexPreviousObservedAt).toBe(20_000);
     expect(indexGate(fixed, 10_000)?.from).toBe(25_000);
+  });
+});
+
+// ------------------------------------------------------------------ late fee: the paying window
+
+describe("pay: the late fee follows the window's upper bound", () => {
+  // Offline: only the parts handed to the builder are inspected.
+  const canon = new CanonContract({
+    provider: {} as never,
+    network: "preprod" as never,
+    wallet: {} as never,
+    settings: { policyId: "96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2", tokenName: "73657474696e6773" } as never,
+  });
+  (canon as unknown as { builder: { build: (p: unknown[]) => Promise<unknown> } }).builder.build = async (p) => p;
+  const day = 86_400_000;
+  const fee = { ...terms(false), firstDue: 1_765_000_000_000, period: 30 * day, grace: 5 * day, lateFee: 10_000_000n };
+  const lease: Lease = {
+    utxo: { input: { txHash: "ab".repeat(32), outputIndex: 0 }, output: { address: canon.address, amount: [{ unit: "lovelace", quantity: "5000000" }] } },
+    datum: { ...datum(0), payout: canon.address, terms: fee },
+  };
+  const graceEnds = lateAfter(fee, 1)!;
+  const paid = async (now: number) => {
+    const parts = (await canon.pay(lease, now)) as unknown as { kind: string; label?: string; until?: number; output?: { amount: { coin: string } } }[];
+    return {
+      amount: BigInt(parts.find((p) => p.label === "payment")!.output!.amount.coin),
+      until: parts.find((p) => p.kind === "validity")!.until!,
+    };
+  };
+
+  it("an on-time payment in the last minute of the grace owes no fee", async () => {
+    const p = await paid(graceEnds - 30_000);
+    expect(p.until).toBeLessThanOrEqual(graceEnds);
+    expect(p.amount).toBe(100_000_000n);
+  });
+  it("an on-time payment earlier in the grace owes no fee", async () => {
+    expect((await paid(graceEnds - 2 * 60_000)).amount).toBe(100_000_000n);
+  });
+  it("a late payment owes the fee", async () => {
+    expect((await paid(graceEnds + 10_000)).amount).toBe(110_000_000n);
+  });
+});
+
+// ------------------------------------------------------------------ lessor-position sale: the seller's check
+
+describe("checkLessorSale: what the seller co-signs", () => {
+  const addr = (kh: string) => buildEnterpriseAddress(0, kh as never).toAddress().toBech32().toString();
+  const seller = addr("5e".repeat(28));
+  const buyer = addr("b0".repeat(28));
+  const sellerStake = buildRewardAddress(0, ("5e".repeat(28)) as never).toAddress().toBech32().toString();
+  const unit = "c9".repeat(28) + "00" + "11".repeat(28);
+  const utxo = (h: string, address: string, amount: { unit: string; quantity: string }[]): UTxO => ({
+    input: { txHash: h.repeat(32), outputIndex: 0 },
+    output: { address, amount },
+  });
+  const tokenUtxo = utxo("a1", seller, [{ unit: "lovelace", quantity: "3000000" }, { unit, quantity: "1" }]);
+  const savings = utxo("a2", seller, [{ unit: "lovelace", quantity: "900000000" }]);
+  const buyerFunds = utxo("b1", buyer, [{ unit: "lovelace", quantity: "500000000" }]);
+  const sale = { sellerUtxos: [tokenUtxo, savings], sellerAddress: seller, lessorUnit: unit, price: 200_000_000n };
+  const price = 200_000_000n;
+
+  // A buyer-built sale; `tamper` lets a dishonest buyer change it.
+  const build = (tamper: (b: MeshTxBuilder) => void = () => {}, toSeller = 3_000_000n + price) => {
+    const b = new MeshTxBuilder();
+    for (const u of [tokenUtxo, buyerFunds]) b.txIn(u.input.txHash, 0, u.output.amount, u.output.address);
+    b.txOut(seller, [{ unit: "lovelace", quantity: String(toSeller) }]);
+    b.txOut(buyer, [{ unit: "lovelace", quantity: "2000000" }, { unit, quantity: "1" }]);
+    tamper(b);
+    return b.changeAddress(buyer).completeSync();
+  };
+
+  it("accepts the sale buyLessorPosition builds", () => {
+    expect(() => checkLessorSale(build(), sale)).not.toThrow();
+  });
+  it("refuses a sale that also spends another UTxO of the seller's", () => {
+    const tx = build((b) => b.txIn(savings.input.txHash, 0, savings.output.amount, seller));
+    expect(() => checkLessorSale(tx, sale)).toThrow(/spends 2/);
+  });
+  it("refuses a seller UTxO as collateral (lost if the buyer makes a script fail)", () => {
+    const tx = build((b) => b.txInCollateral(savings.input.txHash, 0, savings.output.amount, seller));
+    expect(() => checkLessorSale(tx, sale)).toThrow(/collateral/);
+  });
+  it("refuses a withdrawal from the seller's rewards", () => {
+    const tx = build((b) => b.withdrawal(sellerStake, "5000000"));
+    expect(() => checkLessorSale(tx, sale)).toThrow(/withdrawals/);
+  });
+  it("refuses a price short by one lovelace", () => {
+    expect(() => checkLessorSale(build(undefined, 3_000_000n + price - 1n), sale)).toThrow(/would receive/);
   });
 });

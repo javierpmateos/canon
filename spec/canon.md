@@ -95,7 +95,8 @@ the script address (no reference script) whose datum has `lease_id = id`,
 `paid = 0`, no default, `origin_index = index`; the terms are sane
 (installment, installments, period > 0, grace, price ≥ 0, termination delay
 > 0, tolerance ≥ 2 if indexed, prepayment window ≥ 0 if set, late fee ≥ 0,
-option window ≥ 0 if set); the payout is payable; the lease output holds
+option window ≥ 0 if set, a payable currency: ada (empty policy and name) or a
+28-byte policy with a name of at most 32 bytes); the payout is payable; the lease output holds
 its state token and no other Canon token (no lessor token, its own or another
 lease's); the lessee signs. **Two parties:** the payout is a key address
 whose key signs too and receives the lessor token, so whoever collects holds

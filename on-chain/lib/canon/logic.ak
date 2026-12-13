@@ -119,6 +119,19 @@ pub fn sane_terms(terms: LeaseTerms) -> Bool {
       Some(w) -> w >= 0
     },
     terms.late_fee >= 0,
+    // A currency some output can carry: ada (empty policy and name) or a
+    // native token (28-byte policy, name of at most 32 bytes). Any other pair
+    // makes every installment unpayable, so the lessee could only default.
+    or {
+      and {
+        terms.currency_policy == "",
+        terms.currency_name == "",
+      },
+      and {
+        bytearray.length(terms.currency_policy) == 28,
+        bytearray.length(terms.currency_name) <= 32,
+      },
+    },
     when terms.option_window is {
       None -> True
       Some(w) -> w >= 0

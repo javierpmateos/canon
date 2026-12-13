@@ -326,3 +326,58 @@ test prop_expire_allowed_after_the_window(
 ) {
   expire(lease(option_terms(), 3), expire_tx(from))
 }
+
+// ------------------------------------------------------------------ currency
+
+// A currency no output can carry makes every installment unpayable: after the
+// grace the lessor may declare a default and, after the delay, terminate and
+// keep the deposit, the "default a lessee who could not pay" that R1 closed
+// for the payout. Ada is the empty policy with the empty name; a native token
+// has a 28-byte policy and a name of at most 32 bytes.
+
+/// The fixture terms paid in `policy`/`name`.
+fn currency_terms(policy: ByteArray, name: ByteArray) -> LeaseTerms {
+  LeaseTerms { ..terms(False), currency_policy: policy, currency_name: name }
+}
+
+fn originate_in(policy: ByteArray, name: ByteArray) -> Bool {
+  mint(
+    Originate { seed: seed() },
+    originate_tx(lease(currency_terms(policy, name), 0)),
+  )
+}
+
+// quantity_of(v, "", "USD") is 0 for every value: nothing can pay it.
+test currency_ada_policy_with_a_name_cannot_originate() fail {
+  originate_in("", "USD")
+}
+
+test currency_short_policy_cannot_originate() fail {
+  originate_in(#"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "USD")
+}
+
+test currency_name_over_32_bytes_cannot_originate() fail {
+  originate_in(
+    #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    #"000000000000000000000000000000000000000000000000000000000000000000",
+  )
+}
+
+// The consequence, on today's validator: such a lease is past its grace and
+// the lessor may declare a default, while no payment of it can succeed.
+test currency_unpayable_lease_cannot_be_paid() fail {
+  let d = lease(currency_terms("", "USD"), 0)
+  spend(d, Pay, between(pay_tx(d, 100_000_000), 1_000, 1_100))
+}
+
+// Controls: ada, and a native token with a 28-byte policy and a 32-byte name.
+test currency_ada_originates() {
+  originate_in("", "")
+}
+
+test currency_native_token_originates() {
+  originate_in(
+    #"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    #"0000000000000000000000000000000000000000000000000000000000000000",
+  )
+}

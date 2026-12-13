@@ -24,6 +24,7 @@ import {
   type UTxO,
   validity,
 } from "@meshsdk/core";
+import { deserializeTx, getTransactionOutputs } from "@meshsdk/core-cst";
 import { blake2b } from "@noble/hashes/blake2b";
 
 import { findSettingsUtxo, findValidator, type GiftCardProvider, type SettingsRef } from "./contract.js";
@@ -314,6 +315,64 @@ export function decodeLeaseDatum(cbor: string, networkId: number): LeaseDatum {
   };
 }
 
+// ------------------------------------------------------------------ lessor-position sale
+
+/** What the seller of a lessor position agreed to (see `buyLessorPosition`). */
+export type LessorSale = {
+  /** Every UTxO the seller's wallet holds (e.g. its `getUtxos()`). */
+  sellerUtxos: UTxO[];
+  /** Where the price and the rest of the token's UTxO must go. */
+  sellerAddress: string;
+  /** The lessor token on sale (`CanonContract.lessorUnit(leaseId)`). */
+  lessorUnit: string;
+  /** The agreed price, in lovelace. */
+  price: bigint;
+};
+
+/**
+ * The seller's check of a sale built by the buyer, before co-signing. Throws
+ * unless the transaction (CBOR hex) spends exactly one of the seller's UTxOs,
+ * the one holding the lessor token; uses none of them as collateral; carries
+ * no certificate, withdrawal, vote or proposal (the seller's keys could be
+ * asked to witness them); and pays the seller's address at least the rest of
+ * that UTxO plus the price.
+ */
+export function checkLessorSale(txHex: string, sale: LessorSale): void {
+  const body = deserializeTx(txHex).body();
+  const ref = (i: { transactionId(): unknown; index(): bigint }) => `${String(i.transactionId())}#${Number(i.index())}`;
+  const mine = new Map(sale.sellerUtxos.map((u) => [`${u.input.txHash}#${u.input.outputIndex}`, u]));
+  const spent = body
+    .inputs()
+    .values()
+    .map(ref)
+    .filter((r) => mine.has(r))
+    .map((r) => mine.get(r)!);
+  if (spent.length !== 1 || valueOf(spent[0]!)[sale.lessorUnit] !== 1n) {
+    throw new Error(`The sale must spend one UTxO of the seller's, the one holding the lessor token; it spends ${spent.length}`);
+  }
+  if ((body.collateral()?.values() ?? []).some((i) => mine.has(ref(i)))) {
+    throw new Error("The sale uses a UTxO of the seller's as collateral");
+  }
+  if (
+    (body.certs()?.values().length ?? 0) > 0 ||
+    (body.withdrawals()?.size ?? 0) > 0 ||
+    body.votingProcedures() !== undefined ||
+    body.proposalProcedures() !== undefined
+  ) {
+    throw new Error("The sale carries certificates, withdrawals or governance actions");
+  }
+  const { [sale.lessorUnit]: _token, ...owed } = valueOf(spent[0]!);
+  owed.lovelace = (owed.lovelace ?? 0n) + sale.price;
+  const got: ValueMap = {};
+  for (const o of getTransactionOutputs(txHex)) {
+    if (o.output.address !== sale.sellerAddress) continue;
+    for (const a of o.output.amount) got[a.unit] = (got[a.unit] ?? 0n) + BigInt(a.quantity);
+  }
+  for (const [unit, q] of Object.entries(owed)) {
+    if ((got[unit] ?? 0n) < q) throw new Error(`The seller would receive ${got[unit] ?? 0n} ${unit}, not ${q}`);
+  }
+}
+
 // Redeemers (constructor order as in on-chain/lib/canon/types.ak)
 const Originate = (seed: { txHash: string; outputIndex: number }) =>
   mConStr0([mOutputReference(seed.txHash, seed.outputIndex)]);
@@ -557,9 +616,12 @@ export class CanonContract {
     // window would make a valid cure look like it is still behind.
     const nextDue = next < d.terms.installments ? dueAt(d.terms, next + 1) : Infinity;
     if (declared !== null && nextDue - now > 60_000 && nextDue - now < span) span = nextDue - now;
-    // Within the grace, end the window at the grace's end so the fee is not owed.
+    // Within the grace, end the window at the grace's end so the fee is not
+    // owed. Even in its last minute: a window past it would charge the fee to
+    // a lessee who is still on time (if the short window expires before the
+    // transaction lands, the payment is then genuinely late).
     const late = lateAfter(d.terms, next);
-    if (late !== null && late - now > 60_000 && late - now < span) span = late - now;
+    if (late !== null && late - now >= 1_000 && late - now < span) span = late - now;
     let until: number | undefined;
     if (declared !== null || opens !== null || late !== null) {
       const w = this.window(now, span);
@@ -678,7 +740,9 @@ export class CanonContract {
    * The seller's UTxO holding the token is spent here, so the seller co-signs
    * the built transaction (`built.sign({ signers: sellerWallet })`), as the
    * lessor does at origination; everything else in that UTxO goes back to the
-   * seller together with the price. No validator change is involved: the lease
+   * seller together with the price. The buyer builds it, so before signing
+   * the seller runs `checkLessorSale` on it: a signature covers every input
+   * of the seller's that the transaction names, not only the token's. No validator change is involved: the lease
    * sees a `SetPayout` authorised by its lessor token.
    */
   async buyLessorPosition(

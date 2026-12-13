@@ -13,17 +13,13 @@
     "launchTx": "a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9"
   },
   "canon": {
-    "scriptAddress": "addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx",
-    "policyId": "2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749"
+    "scriptAddress": "addr_test1wq7c0ktuwmykvezcrg8g5yacnwnkaurqjxzej4xfq654wkcjrj4d3",
+    "policyId": "3d87d97c76c96664581a0e8a13b89ba76ef06091859954c906a9575b"
   },
   "demoLeases": [
     {
-      "leaseId": "cad2bcc018c7d019dc9124116f536e329650d5ef9e9796b7906e23cf",
-      "originateTx": "60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4",
-      "payments": [
-        "88a88d981ecda0216bceb37eaea46df3b87ea0e58c8152b2a23ecb618429cb7c",
-        "fe7a5720048faae6e2374d066cc791531362fbfd652d265fa853e9ca6e3bfa41"
-      ]
+      "leaseId": "5270b2bdf94070efe99df4098a10c238d6c52be2af8f2b1bd3897ee3",
+      "originateTx": "2b88e474ba1c1652c726297526b7d7f0e746a96ef5d91e30653f4b164371435c"
     }
   ],
   "supersededCanon": [
@@ -93,6 +89,21 @@
         }
       ],
       "note": "Canon after R6, before the late fee and the purchase-option deadline. Superseded: the same Settings serve the current validator."
+    },
+    {
+      "scriptAddress": "addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx",
+      "policyId": "2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749",
+      "demoLeases": [
+        {
+          "leaseId": "cad2bcc018c7d019dc9124116f536e329650d5ef9e9796b7906e23cf",
+          "originateTx": "60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4",
+          "payments": [
+            "88a88d981ecda0216bceb37eaea46df3b87ea0e58c8152b2a23ecb618429cb7c",
+            "fe7a5720048faae6e2374d066cc791531362fbfd652d265fa853e9ca6e3bfa41"
+          ]
+        }
+      ],
+      "note": "Canon with the late fee and the purchase-option deadline, before R7 (a currency no output can carry). Superseded: the same Settings serve the current validator."
     }
   ]
 }

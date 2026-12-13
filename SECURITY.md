@@ -30,9 +30,9 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, stdlib 4.0.0, 
 
 | Check | Result |
 |---|---|
-| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 2 for R6 + 13 for the prepayment window + 25 for the late fee and the purchase-option deadline + 9 with two leases in one transaction + 25 property-based, all pass (208) |
+| Canon tests | 34 behaviour and boundary + 78 security (77 attacks) + 22 from the two reviews + 2 for R6 + 6 for R7 + 13 for the prepayment window + 25 for the late fee and the purchase-option deadline + 9 with two leases in one transaction + 25 property-based, all pass (214) |
 | Lifecycle fuzz (seed 20261211, 40 runs; seed 7, 120 runs) | Random leases now carry a late fee and a purchase-option deadline, and the lessor tries to close them (Expire) at the edge of the rule. Seed 7: 243 tampered payments, 10 payments before their prepayment window and 115 late installments paid without their fee, all rejected; 23 closings accepted and 283 refused, each as the model predicted |
-| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md). Run before R6 and the new terms. The checks added since were weakened by hand, one at a time (11 mutants: the fee skipped, judged at the lower bound or unindexed; each condition of `Expire` dropped or loosened; the two new term checks at origination dropped): every one is caught |
+| Mutation testing, `canon.ak` + `logic.ak` | 204 mutants: 143 killed, 57 do not compile, **4 survive, all equivalent** (below). Full table in [`security/mutation-report.md`](security/mutation-report.md). Run before R6 and the new terms. The checks added since were weakened by hand, one at a time (11 mutants: the fee skipped, judged at the lower bound or unindexed; each condition of `Expire` dropped or loosened; the two new term checks at origination dropped): every one is caught. Dropping the R7 currency check makes its three attack tests fail |
 | Devnet lifecycle (Yaci) | Passes: default → cure → completion → purchase; a lease with a prepayment window: payment → default → termination; a lease with a late fee and a purchase-option deadline: a late payment with its fee → the lessor closes it |
 | Browser end-to-end (demo mode) | Passes, no console errors |
 
@@ -110,6 +110,21 @@ Canon script no longer counts as the lessor's presence. Tests:
 `attack_lessor_token_inside_a_lease_authorises_nobody` (both accepted, i.e.
 the attack worked, before the fix). The same reasoning applies to any script
 UTxO that anyone can spend (see *Accepted by design*).
+
+**R7. A currency no output can carry (fourth review).** `Originate` checked
+every term except the currency. A lease could be created in a pair no ledger
+value can hold: the empty policy with a non-empty name (`quantity_of` is then
+always 0), a policy that is not 28 bytes, or a name longer than 32 bytes.
+Every `Pay` then fails, and after the grace the lessor may declare a default
+and terminate, keeping the deposit: the same "default a lessee who could not
+pay" as R1, through the terms instead of the payout. It needs the lessee's
+signature, but a wallet shows the datum as opaque bytes. `Originate` now
+requires ada (empty policy and name) or a 28-byte policy with a name of at
+most 32 bytes. Tests: `currency_ada_policy_with_a_name_cannot_originate`,
+`currency_short_policy_cannot_originate`,
+`currency_name_over_32_bytes_cannot_originate` (all three accepted before the
+fix), `currency_unpayable_lease_cannot_be_paid`, and two controls (ada, and a
+native token with a 32-byte name).
 
 **C1. Liveness rule A could be bypassed with a wide validity window.** Freshness
 of the index was judged at the window's lower bound. A lessor could build a
@@ -199,7 +214,43 @@ repository at the prepayment-window version. Checked against the code:
   on-chain cap on the number of installments, and stablecoin payments in the
   app (the validator already accepts any currency).
 
+**Fourth review (late fee, `Expire`, the lessor-position sale).** A reviewer
+audited the late fee, the purchase-option deadline and the atomic sale. Each
+finding below has a test that fails without the fix:
+- *Fixed on chain:* R7 above.
+- *Fixed off chain, the seller signed blind.* `buyLessorPosition` is built by
+  the buyer, and the seller's signature covers everything the transaction
+  names, not only the token's UTxO. A dishonest buyer could have spent other
+  UTxOs of the seller's, used one as collateral (lost if the buyer makes a
+  script fail), added a withdrawal of the seller's rewards, or paid less than
+  agreed. `checkLessorSale` is the seller's check before co-signing: exactly
+  one of the seller's UTxOs spent (the token's), none as collateral, no
+  certificates, withdrawals or governance actions, and at least the rest of
+  that UTxO plus the price paid to the seller. Five tests in `canon.test.ts`.
+- *Fixed off chain, a fee charged to an on-time payer.* In the last minute of
+  the grace, `pay()` kept a 5-minute window whose upper bound fell past the
+  grace, so it added the late fee while the app showed the plain amount. The
+  window now ends at the grace's end whenever at least a second is left (if
+  it expires before the transaction lands, the payment is late for real).
+  Test: *an on-time payment in the last minute of the grace owes no fee*.
+- *Checked, no finding:* a late last installment without its fee, a zero
+  grace at the exact boundary, a prepayment window with an upper bound past
+  the grace, indexed rounding at 1001/1000; `Expire` early, by a third party,
+  with installments unpaid or in default, or doubled with another lease.
+
 ## Accepted by design
+
+- **Installment and late fee round up separately.** An indexed lease may
+  collect at most one unit more than the exact total, always to the lessor.
+- **The late fee is judged at the upper bound as an inclusive time.** The
+  ledger's upper bound is exclusive, so the fee may apply one millisecond
+  early; with one-second slots this has no practical effect.
+- **After the option window, `Return`/`Purchase` and `Expire` compete.**
+  Whichever lands first wins. The lessor token stays in the lessor's wallet
+  after `Expire` and may be burned.
+- **`buyLessorPosition` refuses fully paid leases.** Such a position still has
+  value (the purchase price, or the deposit through `Expire`), but selling it
+  is left to a later version.
 
 - **The Settings admin is trusted for the index and its observation times**, as
   an oracle is. Lessees and lessors both depend on it.

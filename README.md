@@ -70,7 +70,9 @@ Built solo for the Cardano DevX Hackathon (December 2026).
   `SetPayout`, in one transaction both parties sign. It needs no validator
   change, and the devnet test sells a lease to a third wallet, whose payout
   then receives the next (late) installment, and which then closes the lease
-  as its new lessor.
+  as its new lessor. The buyer builds the transaction, so the seller runs
+  `checkLessorSale` before co-signing: it refuses any extra input, collateral
+  or withdrawal of the seller's and any price short of the agreed one.
 - **Why eUTxO fits.** A lease is a self-contained object with its own state
   and value. Payments to different leases never contend. The lessor token
   makes positions composable with any wallet, DEX or vault, with no approvals.
@@ -183,21 +185,18 @@ components at the end of this file.
 
 | What | Value |
 |---|---|
-| Canon script hash = lease policy id | [`2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749`](https://preprod.cardanoscan.io/tokenPolicy/2baaf7c89ff361b70fe42e0207e5cd06c2b64a086484f432ce5a7749) |
-| Canon lease address | [`addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx`](https://preprod.cardanoscan.io/address/addr_test1wq464a7gnlekrdc0ushqypl9e5rv9dj2ppjgfapjeed8wjgx9vepx) |
+| Canon script hash = lease policy id | [`3d87d97c76c96664581a0e8a13b89ba76ef06091859954c906a9575b`](https://preprod.cardanoscan.io/tokenPolicy/3d87d97c76c96664581a0e8a13b89ba76ef06091859954c906a9575b) |
+| Canon lease address | [`addr_test1wq7c0ktuwmykvezcrg8g5yacnwnkaurqjxzej4xfq654wkcjrj4d3`](https://preprod.cardanoscan.io/address/addr_test1wq7c0ktuwmykvezcrg8g5yacnwnkaurqjxzej4xfq654wkcjrj4d3) |
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
-| Demo lease `cad2bcc0…23cf` originated (both sign; prepayment window of 60 days, late fee 0.5 ada after a 5-day grace, 30 days to buy or return after the last installment) | [`60ad1753…13f4`](https://preprod.cardanoscan.io/transaction/60ad17537a406e46835d50163aedb5311088491f97be25a1c5fdb59d02d413f4) |
-| Installment 1 paid from the CLI, inside the window | [`88a88d98…cb7c`](https://preprod.cardanoscan.io/transaction/88a88d981ecda0216bceb37eaea46df3b87ea0e58c8152b2a23ecb618429cb7c) |
-| Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (13 Dec 2026, 22:32 UTC) | [`fe7a5720…fa41`](https://preprod.cardanoscan.io/transaction/fe7a5720048faae6e2374d066cc791531362fbfd652d265fa853e9ca6e3bfa41) |
 
-The validator was redeployed five times: after the independent review (R1,
-R2), for two-party origination (R5), for the prepayment window, for R6 and
-for the late fee and the purchase-option deadline, see
+The validator was redeployed six times: after the independent review (R1,
+R2), for two-party origination (R5), for the prepayment window, for R6, for
+the late fee and the purchase-option deadline, and for R7, see
 [`SECURITY.md`](SECURITY.md). The same Settings serve the current validator.
 The earlier ones, at policies `12eb92f7…beec`, `ed2feaca…99e0`,
-`0fa85c25…4f24`, `c960ae7a…140b` and `7d8d8334…38e0`, each with a demo lease paid twice, are superseded and kept in
+`0fa85c25…4f24`, `c960ae7a…140b`, `7d8d8334…38e0` and `2baaf7c8…7749`, each with a demo lease paid twice, are superseded and kept in
 `deployments/preprod.json` for the record.
 
 Full details (Settings seed UTxO, admin key hash) are in
@@ -206,21 +205,21 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **238 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **244 Aiken tests.** 34 cover the paths a real lease takes and the exact
   edge of every rule. 25 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
   tests: each attack starts from an accepted transaction and changes one
   thing (double satisfaction, foreign tokens, wrong recipient or stake key,
   back-dated windows, forged Settings, stale or zero index, recovery race…).
-  22 come from two reviews (below) and 2 from a third (R6). 13 pin the prepayment window, including a
+  22 come from two reviews (below), 2 from a third (R6) and 6 from a fourth (R7, a currency no output can carry). 13 pin the prepayment window, including a
   late payment that tries to look on time through a wide validity interval.
   25 pin the late fee and the purchase-option deadline (a fee dodged through
   the lower bound, a lessor closing one millisecond early, a stranger
   closing). 9 spend two leases in one transaction: each payment counts for its
   own lease only, a lessor token authorises only its own lease, swapped datums
   and moved deposits are refused.
-  The other 30 are the template's. Aiken's summary reports 2713 checks,
+  The other 30 are the template's. Aiken's summary reports 2719 checks,
   because each property counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
@@ -229,7 +228,7 @@ mode reads this file, so it opens on the deployed protocol.
   hardening issue and five checks no test guarded. A second review noted that
   the lessee alone chose where the lessor token went, so origination is now
   two-party: the lessor signs and receives the token. All are fixed or
-  covered, each with a test that fails without the fix. See R1–R5 in
+  covered, each with a test that fails without the fix. See R1–R7 in
   [`SECURITY.md`](SECURITY.md).
 - **Mutation testing** (`just security-mutate`): every check in `canon.ak`
   and `logic.ak` is weakened in turn (204 mutants), and some test must fail.
