@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 450" font-family="Inter, 'Hubot Sans', sans-serif">
+  <defs>
+    <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5cf2c4"/></marker>
+    <marker id="av" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cff"/></marker>
+  </defs>
+  <g font-size="17" fill="#c9d3ee">
+    <!-- Settings -->
+    <rect x="405" y="4" width="320" height="74" rx="14" fill="rgba(18,26,44,0.9)" stroke="#8b7cff" stroke-width="1.5"/>
+    <text x="565" y="36" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="21" fill="#ffffff">contracts-library Settings</text>
+    <text x="565" y="61" text-anchor="middle">index · originations switch · timelock</text>
+    <path d="M565 80 L565 134" stroke="#8b7cff" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#av)"/>
+    <text x="578" y="112" fill="#8b7cff" font-size="15">read as a reference input</text>
+
+    <!-- Lessee -->
+    <rect x="2" y="168" width="230" height="112" rx="14" fill="rgba(18,26,44,0.9)" stroke="rgba(139,124,255,0.45)" stroke-width="1.5"/>
+    <text x="117" y="210" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="23" fill="#ffffff">Lessee</text>
+    <text x="117" y="238" text-anchor="middle">uses the asset,</text>
+    <text x="117" y="260" text-anchor="middle">pays each installment</text>
+
+    <!-- Lease UTxO -->
+    <rect x="375" y="138" width="380" height="172" rx="18" fill="rgba(92,242,196,0.07)" stroke="#5cf2c4" stroke-width="2.5"/>
+    <text x="565" y="176" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="750" font-size="26" fill="#5cf2c4">One lease = one UTxO</text>
+    <text x="565" y="203" text-anchor="middle" font-family="Kode Mono, monospace" font-size="15" fill="#8592b3">canon validator</text>
+    <text x="565" y="234" text-anchor="middle">schedule · index · late fee</text>
+    <text x="565" y="259" text-anchor="middle">default after grace · cure</text>
+    <text x="565" y="284" text-anchor="middle">purchase option · return</text>
+
+    <!-- Holder -->
+    <rect x="898" y="168" width="230" height="112" rx="14" fill="rgba(18,26,44,0.9)" stroke="rgba(139,124,255,0.45)" stroke-width="1.5"/>
+    <text x="1013" y="206" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="21" fill="#ffffff">Lessor token</text>
+    <text x="1013" y="230" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="21" fill="#ffffff">holder</text>
+    <text x="1013" y="260" text-anchor="middle">collects and acts as lessor</text>
+
+    <!-- arrows top row -->
+    <path d="M236 224 L370 224" stroke="#5cf2c4" stroke-width="3" marker-end="url(#am)"/>
+    <text x="303" y="212" text-anchor="middle" font-size="15" fill="#5cf2c4">installment</text>
+    <text x="303" y="248" text-anchor="middle" font-size="13.5" fill="#8592b3">at today's index</text>
+    <path d="M759 224 L893 224" stroke="#5cf2c4" stroke-width="3" marker-end="url(#am)"/>
+    <text x="826" y="212" text-anchor="middle" font-size="15" fill="#5cf2c4">paid to payout</text>
+    <text x="826" y="248" text-anchor="middle" font-size="13.5" fill="#8592b3">checked on chain</text>
+
+    <!-- Market row -->
+    <rect x="2" y="362" width="230" height="84" rx="14" fill="rgba(18,26,44,0.9)" stroke="rgba(139,124,255,0.45)" stroke-width="1.5"/>
+    <text x="117" y="398" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="21" fill="#ffffff">Investor</text>
+    <text x="117" y="424" text-anchor="middle">buys the position</text>
+
+    <rect x="375" y="356" width="380" height="90" rx="16" fill="rgba(139,124,255,0.10)" stroke="#8b7cff" stroke-width="2"/>
+    <text x="565" y="392" text-anchor="middle" font-family="Hubot Sans, Inter, sans-serif" font-weight="750" font-size="23" fill="#ffffff">Canon Market</text>
+    <text x="565" y="422" text-anchor="middle">seller 99% · treasury 1% · one transaction</text>
+
+    <path d="M236 404 L370 404" stroke="#8b7cff" stroke-width="3" marker-end="url(#av)"/>
+    <text x="303" y="392" text-anchor="middle" font-size="15" fill="#8b7cff">price</text>
+    <path d="M759 400 C 860 400, 1013 380, 1013 286" fill="none" stroke="#8b7cff" stroke-width="3" marker-end="url(#av)"/>
+    <text x="1030" y="350" font-size="15" fill="#8b7cff">token moves:</text>
+    <text x="1030" y="370" font-size="15" fill="#8b7cff">buyer is the</text>
+    <text x="1030" y="390" font-size="15" fill="#8b7cff">new payout</text>
+  </g>
+</svg>

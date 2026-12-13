@@ -23,15 +23,15 @@ numbers and their sources are in [`../business.md`](../business.md).
 | Time | What to show | What to say |
 |---|---|---|
 | 0:00–1:30 | Slides 1–2 (title, problem) | A lessor's capital is locked until the last installment. Small lessors cannot securitise. In Argentina, inflation makes fixed leases lose value, and any adjustment is done by hand. |
-| 1:30–3:00 | Slides 3–4 (solution, how it works) | One lease is one UTxO. Originate, collect, trade, exit. The lessor position is a native token. The index comes from contracts-library Settings. |
+| 1:30–3:00 | Slides 3–5 (solution, one lease on chain, how it works) | One lease is one UTxO. Originate, collect, trade, exit. The lessor position is a native token. The index comes from contracts-library Settings. |
 | 3:00–4:00 | App start screen | The live numbers come from preprod through the MCP server. The simulator is the same IRR function as the investor view. |
 | 4:00–7:00 | App, demo mode: originate a lease, pay, let it go late, declare default, cure, purchase | Point at the transaction anatomy before each signature. Show that default is refused before the grace and that a payment cures it. |
 | 7:00–9:00 | App, wallet mode on preprod: pay installment 3 of the demo lease with Lace; open the transaction on Cardanoscan | This is the real validator on preprod, through the hosted relay; the browser never sees a provider key. |
 | 9:00–10:30 | Investor view, then the Market tab: list, buy (deployed on preprod; first sale `2c65c66d…cb40`) | The buyer pays, takes the token and becomes the payout in one transaction; 1% goes to the treasury, enforced by the script. |
 | 10:30–11:30 | MCP client: "list the live leases and price the lessor token of the demo lease at X" | Read-only: it never signs or submits. Agents can screen positions for a fund. |
-| 11:30–13:30 | Slide 6 and `SECURITY.md` | 317 validator tests, 270 mutants (4 equivalent survivors, all in Canon; market 38/38), differential fuzzing of the lifecycle and the market (2,992 tampered transactions rejected), five independent reviews by AI agents (not an external audit) with R1–R7 and M1–M5 fixed. Name one finding (R6, then M3: the same trap in the market, caught by two agents independently) and its test. |
-| 13:30–16:00 | Slides 7–9 (business model, scenarios, market) | The 1% fee is real; the other streams are roadmap. Every input in the table is an assumption, and the formula is on the slide. |
-| 16:00–17:30 | Slides 10–12 (status, roadmap, ask) | What is true today on preprod; what a ship grant pays for; no users or partners yet. |
+| 11:30–13:30 | Slide 7 and `SECURITY.md` | 317 validator tests, 270 mutants (4 equivalent survivors, all in Canon; market 38/38), differential fuzzing of the lifecycle and the market (2,992 tampered transactions rejected), five independent reviews by AI agents (not an external audit) with R1–R7 and M1–M5 fixed. Name one finding (R6, then M3: the same trap in the market, caught by two agents independently) and its test. |
+| 13:30–16:00 | Slides 8–10 (business model, scenarios, market) | The 1% fee is real; the other streams are roadmap. Every input in the table is an assumption, and the formula is on the slide. |
+| 16:00–17:30 | Slides 11–13 (status, roadmap, ask) | What is true today on preprod; what a ship grant pays for; no users or partners yet. |
 | 17:30–20:00 | Questions | See below. |
 
 If something fails live (the Render service sleeps, the wallet will not

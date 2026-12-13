@@ -33,6 +33,13 @@ Sources: see the last slide.
 
 ---
 
+# One lease, on chain
+
+```figure lease-on-chain
+```
+
+---
+
 # How it works
 
 ```flow
@@ -59,10 +66,16 @@ Exit | purchase, return, termination after default, or expiry of the option
 
 # Security, in numbers
 
-- **317 validator tests** (214 Canon, 103 Market): over 100 attacks, 37 property-based, 12 that run both validators on one transaction.
-- **Mutation testing**: 270 mutants; every one that compiles is killed except **4 equivalent** in Canon. Market: **38 of 38**.
-- **Differential fuzzing** against independent models: lifecycle (40 runs) and market (380 runs, **2,992 tampered transactions, all rejected**).
-- **Five independent reviews by AI agents** that had not seen the code: R1–R7 in Canon, M1–M5 in the market fixed before deployment; CI runs it all on every push.
+```stats
+317 | validator tests: 214 Canon, 103 Market
+270 | mutants; every one that compiles is killed but 4 equivalent
+2,992 | tampered transactions in differential fuzzing, all rejected
+5 | independent reviews by AI agents that had not seen the code
+```
+
+- **Tests**: over 100 attacks, 37 property-based, 12 that run both validators on one transaction. Market mutants: **38 of 38**.
+- **Fuzzing** against independent models: lifecycle (40 runs) and market (380 runs).
+- **Reviews**: R1–R7 in Canon, M1–M5 in the market, fixed before deployment; CI runs it all on every push.
 - Trust declared: the index publisher, as any oracle. Bounded on chain: no zero index, defaults wait while it is stale.
 
 No external audit yet: it is the first roadmap item. Details: SECURITY.md
@@ -72,7 +85,11 @@ No external audit yet: it is the first roadmap item. Details: SECURITY.md
 # Business model
 
 - **Live on preprod: 1% market fee.** The `market` validator refuses a purchase unless the treasury receives `price × fee_bps / 10000` (100 bps).
-- Example: a lessor token with US$ 52,800 of flows left sells for US$ 42,000 (≈ 23% a year, effective, contractual IRR). Treasury: **US$ 420**.
+- Example: a lessor token with US$ 52,800 of flows left sells for US$ 42,000. Treasury: **US$ 420**.
+
+```figure sale
+```
+
 - **Roadmap**: origination fee, SaaS/API for leasing companies, index/oracle service, MCP premium analytics.
 - Comparables charge similar small percentages: Goldfinch 0.5% withdrawal [S12], Maple service and management fees [S11].
 
@@ -95,10 +112,16 @@ All inputs are assumptions; no customer stands behind them. Base V = 1.1% of Arg
 
 # Market
 
-- **US$ 1.54 trillion** of new leasing business worldwide in 2024 [S1].
-- **US$ 927 M** leasing portfolio in Argentina (Sept 2026), up from US$ 802 M in June; **49.2%** held by SMEs [S2].
-- **US$ 4 trillion** MSME finance gap in developing economies; **US$ 1.8 trillion** in Latin America [S3][S4].
-- **US$ 41 B** of real-world assets on chain, **US$ 7.8 B** of it tokenized credit [S5][S6]. We found no lease protocol among them with on-chain rules.
+```stats
+US$ 1.54 T | new leasing business worldwide, 2024 [S1]
+US$ 927 M | leasing portfolio in Argentina, Sept 2026; 49.2% SMEs [S2]
+US$ 1.8 T | SME finance gap in Latin America [S4]
+US$ 7.8 B | tokenized credit on chain, of US$ 41 B in real-world assets [S5][S6]
+```
+
+- Argentina's portfolio grew from **US$ 802 M** in June 2026 to US$ 927 M in September [S2].
+- **US$ 4 trillion** MSME finance gap across developing economies [S3].
+- We found no lease protocol among the tokenized assets with on-chain rules.
 - Argentine law lets a lessor **always assign its canon credits**, including to securitise them (Ley 25.248 art. 19; CCyC art. 1247) [S7][S8].
 
 ---

@@ -107,6 +107,20 @@ tr:last-child td { border-bottom: none; border-top: 2px solid rgba(92,242,196,0.
 .step b { display: block; font-size: 22pt; color: #5cf2c4; margin-bottom: 0.06in; font-stretch: 112%; }
 .step span { font-size: 16pt; line-height: 1.3; color: #e8eefc; display: block; }
 .step i { font-style: normal; font-family: "Kode Mono", monospace; color: #8b7cff; font-size: 13pt; }
+.stats { display: flex; gap: 0.16in; margin: 0.02in 0 0.3in 0; }
+.stat {
+  flex: 1; background: rgba(18,26,44,0.85); border: 1px solid rgba(139,124,255,0.35);
+  border-radius: 16px; padding: 0.16in 0.2in 0.18in 0.2in;
+}
+.stat b {
+  display: block; font-family: "Hubot Sans", "Inter", sans-serif; font-size: 36pt;
+  font-weight: 750; font-stretch: 112%; color: #5cf2c4; line-height: 1.05; margin-bottom: 0.06in;
+}
+.stat b small { font-size: 0.5em; font-weight: 600; color: #8592b3; }
+.stat b { white-space: nowrap; }
+.stat span { font-size: 14.5pt; line-height: 1.28; color: #c9d3ee; display: block; }
+.fig { margin: 0.02in 0 0.14in 0; }
+.fig svg { display: block; width: 100%; height: auto; }
 .foot {
   position: absolute; left: 0.8in; right: 0.8in; bottom: 0.3in; display: flex;
   justify-content: space-between; font-size: 11pt; color: #8592b3; letter-spacing: 0.08em;
@@ -118,7 +132,8 @@ tr:last-child td { border-bottom: none; border-top: 2px solid rgba(92,242,196,0.
 .title p.note { font-size: 15pt; }
 """
 
-FLOW = re.compile(r"```flow\n(.*?)```", re.S)
+FENCE = re.compile(r"```(flow|stats|figure)[ \t]*([\w-]*)\n(.*?)```", re.S)
+FIG = HERE / "fig"
 TOP = re.compile(r"(<(p|ul|ol|table|h1|h2|div)\b[^>]*>.*?</\2>)", re.S)
 
 
@@ -133,24 +148,48 @@ def flow_html(body: str) -> str:
     return '<div class="flow">' + "".join(steps) + "</div>"
 
 
+def stats_html(body: str) -> str:
+    tiles = []
+    for line in (l for l in body.strip().splitlines() if l.strip()):
+        value, _, text = line.partition("|")
+        value = html.escape(value.strip())
+        value = re.sub(r"^(US\$) ", r"<small>\1</small> ", value)
+        tiles.append(
+            f'<div class="stat"><b>{value}</b>'
+            f"<span>{html.escape(text.strip())}</span></div>"
+        )
+    return '<div class="stats">' + "".join(tiles) + "</div>"
+
+
+def figure_html(name: str) -> str:
+    svg = (FIG / f"{name}.svg").read_text(encoding="utf-8")
+    return '<div class="fig">' + svg + "</div>"
+
+
 def slide_html(src: str) -> tuple[str, bool]:
     flows: list[str] = []
 
     def keep(m: re.Match) -> str:
-        flows.append(flow_html(m.group(1)))
+        kind, arg, body = m.group(1), m.group(2), m.group(3)
+        if kind == "flow":
+            flows.append(flow_html(body))
+        elif kind == "stats":
+            flows.append(stats_html(body))
+        else:
+            flows.append(figure_html(arg))
         return f"\n\nFLOWPLACEHOLDER{len(flows) - 1}\n\n"
 
-    src = FLOW.sub(keep, src)
+    src = FENCE.sub(keep, src)
     body = markdown.markdown(src, extensions=["tables"])
     # Paragraphs after the slide's main list, table or flow are notes (sources, caveats).
     out, seen_main = [], False
     for m in TOP.finditer(body):
         block, tag = m.group(1), m.group(2)
-        if tag == "p" and seen_main:
-            block = block.replace("<p>", '<p class="note">', 1)
         flow = re.fullmatch(r"<p>FLOWPLACEHOLDER(\d+)</p>", block)
         if flow:
             block = flows[int(flow.group(1))]
+        elif tag == "p" and seen_main:
+            block = block.replace("<p>", '<p class="note">', 1)
         if tag in ("ul", "ol", "table") or flow:
             seen_main = True
         out.append(block)

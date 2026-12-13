@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1130 158" font-family="Inter, 'Hubot Sans', sans-serif">
+  <g font-size="16" fill="#c9d3ee">
+    <text x="0" y="22" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="18" fill="#ffffff">Buyer pays today</text>
+    <rect x="230" y="4" width="677" height="34" rx="6" fill="#5cf2c4"/>
+    <rect x="907" y="4" width="7" height="34" fill="#8b7cff"/>
+    <text x="246" y="27" font-weight="700" fill="#060a13">US$ 41,580 to the seller</text>
+    <text x="924" y="27" font-weight="700" fill="#8b7cff">US$ 420 treasury (1%)</text>
+
+    <text x="0" y="86" font-family="Hubot Sans, Inter, sans-serif" font-weight="700" font-size="18" fill="#ffffff">Buyer collects</text>
+    <g fill="rgba(92,242,196,0.22)" stroke="#5cf2c4" stroke-width="1.2">
+      <rect x="230" y="68" width="68" height="34" rx="5"/><rect x="302" y="68" width="68" height="34" rx="5"/>
+      <rect x="374" y="68" width="68" height="34" rx="5"/><rect x="446" y="68" width="68" height="34" rx="5"/>
+      <rect x="518" y="68" width="68" height="34" rx="5"/><rect x="590" y="68" width="68" height="34" rx="5"/>
+      <rect x="662" y="68" width="68" height="34" rx="5"/><rect x="734" y="68" width="68" height="34" rx="5"/>
+      <rect x="806" y="68" width="68" height="34" rx="5"/><rect x="878" y="68" width="68" height="34" rx="5"/>
+      <rect x="950" y="68" width="68" height="34" rx="5"/><rect x="1022" y="68" width="68" height="34" rx="5"/>
+    </g>
+    <text x="230" y="126" fill="#e8eefc">US$ 52,800 of installments left, paid by the validator to whoever holds the token</text>
+    <text x="0" y="154" font-size="14" fill="#8592b3">Bars to scale (42,000 vs 52,800). Installment blocks illustrative. ≈ 23% a year, effective, contractual IRR.</text>
+  </g>
+</svg>
