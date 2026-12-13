@@ -445,6 +445,15 @@ gives the deployed Canon policy (`3d87d97c…575b`) and market script
   fuzz, it runs on the SimChain: no signature or fee checks.
 - No formal verification of Canon. The Settings validator from
   contracts-library ships Lean proofs. Canon only reads it.
+- `npm audit` (production dependencies, 13 Dec 2026) reports high and
+  moderate advisories in `undici` and `@fastify/busboy`, pulled in through
+  `@meshsdk/core` → `@meshsdk/provider` → `@utxorpc/sdk`. Canon's code
+  (off-chain, MCP, app) imports none of them: it uses a Blockfrost-compatible
+  provider, and the MCP server reads JSON bodies with Node's `http`, not
+  multipart. The suggested fix downgrades Mesh to 1.7.9, which would break
+  the build, and the off-chain package has none. Before mainnet: move to a
+  Mesh release with a patched `undici`, or pin one through `overrides`, and
+  rerun the whole suite.
 
 ## eUTxO review checklist (applied to Canon)
 
