@@ -5,8 +5,10 @@ import { deserializeAddress } from "@meshsdk/core";
 import { CanonContract, type LeaseTerms, leaseStatus } from "./canon.js";
 import { CanonSettings, initialConfig, launchCanonSettings, withIndex } from "./canon-settings.js";
 import { hasBundledBlueprint } from "./contract.js";
+import { type Listing, MarketContract, type MarketDeployment, marketDeploymentFor, marketFee } from "./market.js";
 import { createWalletFromEnv, loadEnv, resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import { chainTime, type SettingsDeployment } from "./settings.js";
+import { quotePosition } from "./valuation.js";
 
 // Canon operator CLI (`just -f off-chain/Justfile canon-<command>`):
 //
@@ -20,6 +22,19 @@ import { chainTime, type SettingsDeployment } from "./settings.js";
 //                         lessee and lessor) to show the protocol on chain
 //   pay <leaseId>         pay the next installment of a lease
 //   purchase <leaseId>    exercise the purchase option
+//
+// Canon Market (spec/market.md):
+//   market-deploy [network] [feeBps] [treasury]
+//                         compute the market script for the deployed Canon
+//                         (offline: no wallet, no transaction) and write the
+//                         `market` block of ../deployments/<network>.json.
+//                         Treasury default: the enterprise address of the
+//                         Settings owner key (authKeyHash); fee default 100 bps
+//   demo-listing <leaseId> <priceLovelace>
+//                         list this wallet's lessor position of a lease
+//   market-status         every listing, with its fee and a quote (IRR)
+//   market-buy <txHash#ix>     buy a listing (and SetPayout to this wallet)
+//   market-cancel <txHash#ix>  take this wallet's listing back
 
 const deploymentPath = (network: string) => `../deployments/${network}.json`;
 
@@ -28,7 +43,16 @@ type DeploymentFile = {
   settings: SettingsDeployment & { policyId: string; tokenName: string; address: string; launchTx: string };
   canon: { scriptAddress: string; policyId: string };
   demoLeases?: { leaseId: string; originateTx: string }[];
+  market?: MarketDeployment;
 };
+
+/** "txHash#index" → the listing at that output reference. */
+function findListing(listings: Listing[], ref: string | undefined): Listing {
+  const [txHash, ix] = (ref ?? "").split("#");
+  const l = listings.find((x) => x.utxo.input.txHash === txHash && x.utxo.input.outputIndex === Number(ix));
+  if (!l) throw new Error(`No listing at ${ref ?? "(none given)"}: see market-status`);
+  return l;
+}
 
 function readDeployment(network: string): DeploymentFile | null {
   const p = deploymentPath(network);
@@ -37,12 +61,25 @@ function readDeployment(network: string): DeploymentFile | null {
 
 function writeDeployment(d: DeploymentFile): void {
   mkdirSync("../deployments", { recursive: true });
-  writeFileSync(deploymentPath(d.network), `${JSON.stringify(d, null, 2)}\n`);
+  // Non-ASCII escaped, as the file has always been written (stable diffs).
+  const json = JSON.stringify(d, null, 2).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  writeFileSync(deploymentPath(d.network), `${json}\n`);
 }
 
 async function main() {
-  const [cmd = "status", arg] = process.argv.slice(2);
+  const [cmd = "status", arg, arg2, arg3] = process.argv.slice(2);
   if (!hasBundledBlueprint()) throw new Error("No blueprint bundled: run `just build` first.");
+  if (cmd === "market-deploy") {
+    // Offline: reads the deployment file only.
+    loadEnv();
+    const networkName = arg || ((process.env.INDEXER_URL ?? "").trim() ? "devnet" : (process.env.CARDANO_NETWORK ?? "preview"));
+    const dep = readDeployment(networkName);
+    if (!dep) throw new Error(`No deployment for ${networkName}: run \`canon-deploy\` first.`);
+    dep.market = marketDeploymentFor(dep, { feeBps: arg2 ? Number(arg2) : undefined, treasury: arg3 || undefined });
+    writeDeployment(dep);
+    console.log(JSON.stringify(dep.market, null, 2));
+    return;
+  }
   const env = loadEnv();
   if (!env.ok) throw new Error(`Missing configuration: ${env.missing.join(", ")} (see off-chain/.env.example)`);
   const { wallet, provider } = await createWalletFromEnv(env.env);
@@ -97,7 +134,70 @@ async function main() {
   const settings = new CanonSettings({ provider, wallet, network, deployment: dep.settings });
   const canon = new CanonContract({ provider, network, wallet, settings: settings.ref });
 
+  const market = dep.market
+    ? new MarketContract({ provider, network, wallet, canon, params: dep.market.params })
+    : null;
+  const needMarket = () => {
+    if (!market) throw new Error(`No market for ${networkName}: run \`market-deploy\` first.`);
+    return market;
+  };
+  const record = (listTx: string, outcome: { kind: "bought" | "cancelled"; tx: string }) => {
+    const entry = dep!.market?.listings.find((x) => x.listTx === listTx);
+    if (entry) {
+      entry.outcome = outcome;
+      writeDeployment(dep!);
+    }
+  };
+
   switch (cmd) {
+    case "demo-listing": {
+      if (!arg || !arg2) throw new Error("usage: demo-listing <leaseId> <priceLovelace>");
+      const m = needMarket();
+      const tx = await submit(await m.list({ leaseId: arg, price: BigInt(arg2) }));
+      dep.market!.listings.push({ leaseId: arg, price: arg2, listTx: tx });
+      writeDeployment(dep);
+      console.log(`Listed the lessor position of ${arg} at ${Number(arg2) / 1e6} ADA in ${tx} (listing ${tx}#0)`);
+      return;
+    }
+    case "market-status": {
+      const m = needMarket();
+      const { config } = await settings.read();
+      const now = await chainTime(provider);
+      const leases = new Map((await canon.leases()).map((l) => [l.datum.leaseId, l]));
+      console.log(`Market ${m.address} (fee ${dep.market!.params.feeBps} bps to ${dep.market!.params.treasury})`);
+      for (const l of await m.listings()) {
+        const d = l.datum;
+        const fee = marketFee(d.price, dep.market!.params.feeBps);
+        const ccy = d.currency.policyId === "" ? "lovelace" : `${d.currency.policyId}.${d.currency.assetName}`;
+        console.log(`Listing ${l.utxo.input.txHash}#${l.utxo.input.outputIndex}  lease ${d.leaseId}`);
+        console.log(`  price ${d.price} ${ccy} (seller ${d.price - fee}, fee ${fee})  seller ${d.seller.kind} ${d.seller.hash}`);
+        const lease = leases.get(d.leaseId);
+        if (!lease) {
+          console.log("  lease closed: cannot be bought");
+          continue;
+        }
+        const q = quotePosition(lease, d.price, now, config);
+        const irr = q.irr === null ? "n/a" : `${(q.irr * 100).toFixed(2)}%`;
+        console.log(`  ${q.status}, ${q.flows.length} flow(s) totalling ${q.total}; IRR at this price ${irr}${q.risks.length ? `; risks: ${q.risks.join(", ")}` : ""}`);
+      }
+      return;
+    }
+    case "market-buy": {
+      const m = needMarket();
+      const listing = findListing(await m.listings(), arg);
+      const tx = await submit(await m.buy(listing, { now: await chainTime(provider) }));
+      record(listing.utxo.input.txHash, { kind: "bought", tx });
+      console.log(`Bought ${arg} in ${tx}: the lessor token and the payout of lease ${listing.datum.leaseId} are this wallet's`);
+      return;
+    }
+    case "market-cancel": {
+      const m = needMarket();
+      const listing = findListing(await m.listings(), arg);
+      const tx = await submit(await m.cancel(listing));
+      record(listing.utxo.input.txHash, { kind: "cancelled", tx });
+      console.log(`Cancelled ${arg} in ${tx}`);
+      return;
+    }
     case "status": {
       const s = await settings.read();
       console.log(`Settings: index ${s.config.index} (observed ${new Date(s.config.indexObservedAt).toISOString()}), originations ${s.config.originationsPaused ? "PAUSED" : "open"}`);

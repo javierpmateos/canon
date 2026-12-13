@@ -233,7 +233,8 @@ export function leaseStatus(d: LeaseDatum, now: number, config?: CanonConfig): {
 
 // ------------------------------------------------------------------ Plutus data
 
-function addressData(bech32: string): Data {
+/** A bech32 address as plutus `Address` data (as on chain). */
+export function addressData(bech32: string): Data {
   const a = deserializeAddress(bech32);
   const stake = a.stakeCredentialHash || a.stakeScriptCredentialHash || undefined;
   const stakeIsScript = !!a.stakeScriptCredentialHash;
@@ -772,6 +773,16 @@ export class CanonContract {
       ] as never,
       { payer: this.input.wallet },
     );
+  }
+
+  /**
+   * The lease's half of a `SetPayout`: spend the lease with the redeemer and
+   * recreate it with the new payout. The caller adds the lessor's authority
+   * (an input outside the Canon script holding the lessor token), e.g. a
+   * market listing (see market.ts) or the holder's wallet UTxO.
+   */
+  setPayoutParts(lease: Lease, payout: string) {
+    return [this.spendLease(lease, SetPayout(payout)), this.continuing(lease, { ...lease.datum, payout })] as const;
   }
 
   /** Lessor-token holder redirects future payments. */

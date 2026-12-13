@@ -10,9 +10,13 @@
 
 import { dueAt, indexedAmount, type LeaseDatum } from "./canon.js";
 
-export type Flow = { at: number; amount: bigint };
+/** A flow owed to the lessor token holder. `kind` (absent on flows built by
+ * hand) tells an installment from the purchase price, which is an assumption:
+ * the lessee may return the asset instead of buying it. */
+export type Flow = { at: number; amount: bigint; kind?: "installment" | "purchase" };
 
-const YEAR_MS = 365.25 * 24 * 3_600_000;
+/** The year every rate here is annualised over (ms). */
+export const YEAR_MS = 365.25 * 24 * 3_600_000;
 export const MAX_FLOWS = 600;
 
 /**
@@ -27,11 +31,12 @@ export function remainingFlows(d: LeaseDatum, indexNow: bigint): Flow[] | null {
   if (terms.installments - d.paid > MAX_FLOWS) return null;
   const flows: Flow[] = [];
   for (let k = d.paid + 1; k <= terms.installments; k++)
-    flows.push({ at: dueAt(terms, k), amount: indexedAmount(terms.installment, terms, d.originIndex, indexNow) });
+    flows.push({ at: dueAt(terms, k), amount: indexedAmount(terms.installment, terms, d.originIndex, indexNow), kind: "installment" });
   if (terms.purchasePrice > 0n)
     flows.push({
       at: dueAt(terms, terms.installments),
       amount: indexedAmount(terms.purchasePrice, terms, d.originIndex, indexNow),
+      kind: "purchase",
     });
   return flows;
 }

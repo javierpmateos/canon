@@ -109,5 +109,15 @@
       ],
       "note": "Canon with the late fee and the purchase-option deadline, before R7 (a currency no output can carry). Superseded: the same Settings serve the current validator."
     }
-  ]
+  ],
+  "market": {
+    "scriptHash": "c08ba25b1faba043c2ca6e62bae353cb96f68bea8ea16a6cb63208cb",
+    "scriptAddress": "addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc",
+    "params": {
+      "canonPolicy": "3d87d97c76c96664581a0e8a13b89ba76ef06091859954c906a9575b",
+      "treasury": "addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr",
+      "feeBps": 100
+    },
+    "listings": []
+  }
 }

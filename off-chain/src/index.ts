@@ -12,3 +12,5 @@ export * from "./settings.js";
 export * from "./canon.js";
 export * from "./canon-settings.js";
 export * from "./yield.js";
+export * from "./valuation.js";
+export * from "./market.js";

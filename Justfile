@@ -50,6 +50,27 @@ wallet:
 status:
     just -f off-chain/Justfile canon-status
 
+# --- Canon Market on that network (spec/market.md) ---
+# Write the market block of deployments/<network>.json (offline, deterministic).
+market-deploy network="" fee="100" treasury="":
+    just -f off-chain/Justfile market-deploy "{{network}}" "{{fee}}" "{{treasury}}"
+
+# List a lessor position: just demo-listing <leaseId> <priceLovelace>
+demo-listing lease price:
+    just -f off-chain/Justfile demo-listing {{lease}} {{price}}
+
+# Listings with a quote each.
+market-status:
+    just -f off-chain/Justfile market-status
+
+# Buy a listing (txHash#index), with SetPayout to the buyer.
+market-buy ref:
+    just -f off-chain/Justfile market-buy {{ref}}
+
+# Cancel your listing (txHash#index).
+market-cancel ref:
+    just -f off-chain/Justfile market-cancel {{ref}}
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
@@ -97,8 +118,21 @@ security-fuzz-canon seed="20261211" runs="40":
     cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
     cd app && ([ -d node_modules ] || npm install) && npx tsx security/canon-lifecycle-fuzz.ts --seed {{seed}} --runs {{runs}}
 
-# Attack tests + mutation testing + lifecycle fuzz + vesting fuzz
-security: test-on-chain security-mutate security-fuzz-canon security-fuzz
+# Stateful differential fuzzing of Canon Market (listings, buys, cancels, with
+# lessee payments and closings in between) against the real market and Canon
+# validators, with tampered variants (about 1 min).
+security-fuzz-market seed="20261213" runs="20":
+    @echo '{{BOLD + CYAN}}▶ security · Canon Market fuzz · Scalus offline{{NORMAL}}'
+    cd off-chain && ([ -d node_modules ] || npm install) && npm run bundle-blueprint --silent
+    cd app && ([ -d node_modules ] || npm install) && npx tsx security/market-fuzz.ts --seed {{seed}} --runs {{runs}}
+
+# Mutation testing of the market validator (about 15 min; see security/mutation-report-market.md).
+security-mutate-market:
+    @echo '{{BOLD + CYAN}}▶ security · mutation testing · market · Aiken{{NORMAL}}'
+    python3 security/mutate.py on-chain/validators/market.ak on-chain/lib/market/logic.ak --report security/mutation-report-market.md
+
+# Attack tests + mutation testing + lifecycle and market fuzz + vesting fuzz
+security: test-on-chain security-mutate security-mutate-market security-fuzz-canon security-fuzz-market security-fuzz
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Security suite passed  {{NORMAL}}'
 
 # --- MCP server for AI agents (read only, in mcp/) ---

@@ -92,3 +92,28 @@ canon-purchase lease: _install
 # Close a fully paid lease whose purchase option lapsed (lessor; keeps the deposit).
 canon-expire lease: _install
     npx tsx src/canon-cli.ts expire {{lease}}
+
+# --- Canon Market (secondary market for lessor positions, spec/market.md) ---
+# Compute the market script for the deployed Canon and write the `market` block
+# of ../deployments/<network>.json (offline: no wallet, no transaction; the
+# first listing is the deployment). Defaults: the network from ../.env, fee
+# 100 bps, treasury = enterprise address of the Settings owner key.
+market-deploy network="" fee="100" treasury="": _install
+    npx tsx src/canon-cli.ts market-deploy "{{network}}" "{{fee}}" "{{treasury}}"
+
+# List this wallet's lessor position of <lease> at <price> lovelace.
+demo-listing lease price: _install
+    npx tsx src/canon-cli.ts demo-listing {{lease}} {{price}}
+
+# Every listing, with its fee and a quote (IRR at the asking price, risks).
+market-status: _install
+    npx tsx src/canon-cli.ts market-status
+
+# Buy the listing at <ref> (txHash#index): pay the price, take the lessor
+# token and move the lease's payout to this wallet, in one transaction.
+market-buy ref: _install
+    npx tsx src/canon-cli.ts market-buy {{ref}}
+
+# Take this wallet's listing at <ref> (txHash#index) back.
+market-cancel ref: _install
+    npx tsx src/canon-cli.ts market-cancel {{ref}}
