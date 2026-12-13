@@ -14,11 +14,12 @@ the hackathon. It is declared in the README.
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
 | Prepayment window | Each edge of the window, its interaction with paying late, and a late payment trying to look on time through a wide interval | `on-chain/validators/canon_prepay.test.ak` |
 | Independent review | A separate agent that had not written the code audited the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
-| Integration | The full lifecycle on a Yaci devnet with two parties, and in the browser against the compiled validator | `off-chain/src/canon.integration.test.ts` |
+| Secondary market | The same phases for `market.ak`: attacks, properties, composition with Canon in one transaction, an independent audit, mutation testing and a differential fuzzer | `on-chain/validators/market*.test.ak`, `app/security/market-fuzz.ts` |
+| Integration | The full lifecycle on a Yaci devnet with two parties, the market on the devnet (list, buy with `SetPayout`, the next installment to the buyer, cancel), and in the browser against the compiled validators | `off-chain/src/canon.integration.test.ts`, `off-chain/src/market.integration.test.ts` |
 
 ```bash
-just test-on-chain     # 194 Aiken tests (177 unit, 17 property-based); the summary
-                        # reports 1877 checks: each property counts its 100 cases
+just test-on-chain     # 347 Aiken tests (310 unit, 37 property-based); the summary
+                        # reports 4010 checks: each property counts its 100 cases
 just security-fuzz-canon  # lifecycle fuzz against the compiled validator (about 1 min)
 just security-mutate   # mutation testing of canon.ak and logic.ak (about 40 min)
 just test              # everything, including the devnet
@@ -238,6 +239,64 @@ finding below has a test that fails without the fix:
   the grace, indexed rounding at 1001/1000; `Expire` early, by a third party,
   with installments unpaid or in default, or doubled with another lease.
 
+## Canon Market (secondary market for lessor positions)
+
+`on-chain/validators/market.ak` (spec: [`spec/market.md`](spec/market.md)) is a
+separate validator: Canon was not changed or redeployed for it. It is the one
+kind of script R6 warns about, a place where a lessor token sits in an input
+that third parties can spend, so it was built to be spendable only by a buyer
+who pays the full price or by the seller.
+
+| Check | Result |
+|---|---|
+| Market tests | 103, all pass: 14 behaviour, 28 attacks (`market_security`), 12 composition tests that run **both** validators on the same transaction (`market_canon`), 12 property-based, and the independent audit's 37 (`market_audit`) |
+| Independent audit | A separate agent that had not seen the code or its tests tried to break it: M1–M7 below. The test engineer, working in parallel, found M1 and M3 on its own |
+| Mutation testing, `market.ak` + `market/logic.ak` | 66 mutants: 38 compile, **all 38 killed** (two first survived and got a test each). [`security/mutation-report-market.md`](security/mutation-report-market.md) |
+| Real validators, off-chain | `off-chain/src/market.offline.test.ts` builds list, buy (with `SetPayout`) and cancel with the off-chain code and evaluates both compiled validators in Mesh's local evaluator: the honest paths pass, an underpaid seller, a missing fee, an untagged payment, a hidden lease, one payment for two listings and a stranger's cancel are refused |
+| Differential fuzz (`app/security/market-fuzz.ts`, 380 runs over 7 seeds) | Several leases, six actors (lessee, lessor, three investors, a thief), random listings, re-listings, buys (with `SetPayout` or by reference, two at once), cancels, lessee payments and closings in between, against the compiled market and Canon validators. An independent model predicts every verdict. **No disagreement.** 2,992 tampered transactions (seller or fee short by one, untagged or mis-tagged payments, one output for two listings, a buy combined with Purchase/Return/Terminate/Expire, an extra Canon token, a Canon-token price, a stranger's cancel, a thief's `SetPayout` through a listing), all rejected by the market validator itself. After every step: token conservation, each lease's payout is its last buyer, the treasury holds exactly the fees, sellers get price − fee plus their locked ada, value conserved. It found one off-chain bug (a 100% fee on a token price built a zero-quantity output), fixed |
+
+**What the audit found (all with tests; M1–M5 fixed before deployment).**
+
+- **M1 (low).** With `pay_to` equal to the treasury, one output carrying
+  `price − fee` passed both payment checks, so the fee was skipped. Now such a
+  listing must receive the whole price in one output.
+- **M2 (low).** A lease closed in the same transaction (its state token burned)
+  still counted as live, so an intermediary relying on the check (a buy order)
+  could be made to pay for a position that ends at once. A Buy now refuses any
+  burn of the lease's state token.
+- **M3 (low).** A listing could hold a second lessor token, sold (and its
+  authority handed over) at the first one's price, a trap like R6. A listing
+  must now hold exactly one Canon token, its own lessor token.
+- **M4 (low).** A price in the very lessor token being sold let the buyer pay
+  the seller with it. Prices under the Canon policy are refused.
+- **M5 (informational).** `fee_bps` outside [0, 10000] would pay the seller
+  nothing. The validator now refuses to trade under such a deployment.
+- **M6 (accepted).** The fee rounds down, to 0 for tiny prices in a coarse unit;
+  a seller could also trade off-market. The fee is a service charge, not a
+  control.
+- **M7 (accepted, spec corrected).** A listing with a stake credential is
+  buyable; the spec now says only the off-chain code omits it.
+
+**Accepted by design.** A UTxO sent to the market without a datum is locked
+for good (nobody can prove they are its seller): only the off-chain code
+creates listings. Where the buyer sends the token is the buyer's business. In
+the Buy transaction the buyer already acts as the new lessor (that is how the
+payout moves atomically); `market_canon` shows Canon alone would accept any
+spent listing as the lessor's presence, so the market is the guard, and
+every way to spend a listing either pays the seller or is signed by them. The ada locked in a listing (the ledger
+minimum next to the lessor token) and anything else the seller put in it go
+back to the seller in the purchase the off-chain code builds, but the script
+does not require it: a buyer building its own transaction could keep them.
+The off-chain code lists the token with the minimum ada and nothing else, so
+the most a seller can lose this way is that minimum (about 1.5 ada).
+
+**Found by the devnet test.** `list`, `buy` and `cancel` built their
+transactions from a snapshot of the wallet instead of the wallet itself, so a
+caller that signs with the building wallet (the CLI) had nothing to sign with.
+The offline tests submit unsigned transactions to the emulator and missed it.
+They now pass the wallet, as `CanonContract` does, and an offline test signs a
+listing the way the CLI does (it fails without the fix).
+
 ## Accepted by design
 
 - **Installment and late fee round up separately.** An indexed lease may
@@ -355,9 +414,10 @@ Settings comes from the npm package: the devnet test and the preprod
 deployment read the same datum, so this pair works today. Aligning both on one
 release, then rebuilding and redeploying, is a step before mainnet.
 
-The two earlier preprod deployments of Canon (policies `12eb92f7…beec` and
-`ed2feaca…99e0`) are superseded by the current validator; their demo leases
-stay there and are not migrated.
+The six earlier preprod deployments of Canon (policies `12eb92f7…beec`,
+`ed2feaca…99e0`, `0fa85c25…4f24`, `c960ae7a…140b`, `7d8d8334…38e0` and
+`2baaf7c8…7749`, listed in `deployments/preprod.json`) are superseded by the
+current validator; their demo leases stay there and are not migrated.
 
 ## Template validators (pre-existing work)
 
