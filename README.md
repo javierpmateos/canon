@@ -263,10 +263,12 @@ offline from this file):
 | Market script hash | `c08ba25b1faba043c2ca6e62bae353cb96f68bea8ea16a6cb63208cb` |
 | Market address (listings) | [`addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc`](https://preprod.cardanoscan.io/address/addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc) |
 | Treasury (1% of each sale) | [`addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr`](https://preprod.cardanoscan.io/address/addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr) |
+| First listing: the lessor position of the demo lease `5270b2bd…7ee3` at 5 ada | [`780837…728b`](https://preprod.cardanoscan.io/transaction/780837343745a26fd3a8b44529cc290c3269543e28054557dfcc2701a4d5728b) |
+| First sale: the buyer pays 4.95 ada to the seller (plus the ada locked with the token) and 0.05 ada to the treasury, takes the lessor token and becomes the lease's payout, in one transaction | [`2c65c66d…cb40`](https://preprod.cardanoscan.io/transaction/2c65c66d4ebc4c0a705ac5eaae146005d08d747c0ecb7870616503eaa1e5cb40) |
 
 A spending script needs no transaction to exist, so these values are computed,
-not deployed by a transaction: the market address holds nothing until the
-first `just demo-listing`. Listings and sales made on preprod are recorded in
+not deployed by a transaction. The first listing and sale above were made with
+`just demo-listing` and `just market-buy`; listings and sales on preprod are recorded in
 `market.listings` of [`deployments/preprod.json`](deployments/preprod.json).
 
 The validator was redeployed six times: after the independent review (R1,
@@ -390,9 +392,9 @@ AI assistants were used during development.
   reading the official UVA and CER series), with a multisig publisher and a
   cap on each change.
 - **Canon Market in use**: it is built (see *Secondary market* above) and
-  its preprod parameters are computed, but no position has been listed on
-  preprod yet. Next: listings and sales on preprod, then the external audit
-  of `market` together with `canon`.
+  its first listing and sale ran on preprod. Next: sales between different
+  wallets from the app, then the external audit of `market` together with
+  `canon`.
 - **The lessor token as a regulated asset**: transfer rules (CIP-113
   programmable tokens) for portfolios sold under the CNV's tokenization
   regime.

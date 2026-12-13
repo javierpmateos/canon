@@ -118,6 +118,16 @@
       "treasury": "addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr",
       "feeBps": 100
     },
-    "listings": []
+    "listings": [
+      {
+        "leaseId": "5270b2bdf94070efe99df4098a10c238d6c52be2af8f2b1bd3897ee3",
+        "price": "5000000",
+        "listTx": "780837343745a26fd3a8b44529cc290c3269543e28054557dfcc2701a4d5728b",
+        "outcome": {
+          "kind": "bought",
+          "tx": "2c65c66d4ebc4c0a705ac5eaae146005d08d747c0ecb7870616503eaa1e5cb40"
+        }
+      }
+    ]
   }
 }

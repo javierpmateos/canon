@@ -71,7 +71,7 @@ Details: SECURITY.md
 
 # Business model
 
-- **Live in code: 1% market fee.** The `market` validator refuses a purchase unless the treasury receives `price × fee_bps / 10000` (100 bps).
+- **Live on preprod: 1% market fee.** The `market` validator refuses a purchase unless the treasury receives `price × fee_bps / 10000` (100 bps).
 - Example: a lessor token with US$ 52,800 of flows left sells for US$ 42,000 (≈ 23% contractual IRR). Treasury: **US$ 420**.
 - **Roadmap**: origination fee, SaaS/API for leasing companies, index/oracle service, MCP premium analytics.
 - Comparables charge similar small percentages: Goldfinch 0.5% withdrawal [S12], Maple service and management fees [S11].
@@ -84,7 +84,7 @@ Details: SECURITY.md
 |---|---|---|---|
 | Face value originated (V) | US$ 2 M | US$ 10 M | US$ 50 M |
 | Share sold on the market (s) | 20% | 40% | 60% |
-| Market fee, V·s·0.9·1% (in code) | US$ 3.6 k | US$ 36 k | US$ 270 k |
+| Market fee, V·s·0.9·1% (live) | US$ 3.6 k | US$ 36 k | US$ 270 k |
 | Origination 0.5% (roadmap) | US$ 10 k | US$ 50 k | US$ 250 k |
 | SaaS, US$ 500/month (roadmap) | US$ 18 k | US$ 60 k | US$ 150 k |
 | **Total per year** | **US$ 32 k** | **US$ 146 k** | **US$ 670 k** |
@@ -108,7 +108,7 @@ All inputs are assumptions; no customer stands behind them. Base V = 1.1% of Arg
 - **Deployed on preprod**: Canon validator, contracts-library Settings with an index, a demo lease signed by both parties, 2 installments paid (one with Lace from GitHub Pages).
 - **Redeployed six times** as review fixes and new terms landed; every earlier deployment is kept on record.
 - **Hosted MCP server live**, reading preprod; the app's start screen reads live numbers through it.
-- **Canon Market built**: validator (1% fee enforced by the script), app tab, off-chain SDK and 4 MCP tools; its preprod parameters, script hash and treasury are in `deployments/preprod.json`.
+- **Canon Market live on preprod**: validator (1% fee enforced by the script), app tab, off-chain SDK and 4 MCP tools. First sale: tx `2c65c66d…cb40`, 1% to the treasury.
 - **Design pedigree**: follows ERC-8348 (Financial Lease), authored by the same developer, merged as Draft in ethereum/ERCs.
 
 No users, partners or revenue yet.

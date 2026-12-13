@@ -54,7 +54,7 @@ The lifecycle Canon covers:
 |---|---|---|
 | **Originate** | Lessee and lessor both sign the terms; the lessor receives the lessor token; the SHA-256 of the signed agreement goes in the datum | Live on preprod |
 | **Collect** | Anyone pays the next installment at today's index; arrears, late fee, default and cure are enforced by the validator | Live on preprod |
-| **Trade** | The lessor position is listed and bought atomically: the buyer pays, receives the token and becomes the payout in one transaction; 1% fee to the treasury | Built: validator, off-chain, app tab and MCP tools ([`spec/market.md`](../spec/market.md)); preprod parameters and address computed, no listing on preprod yet |
+| **Trade** | The lessor position is listed and bought atomically: the buyer pays, receives the token and becomes the payout in one transaction; 1% fee to the treasury | Built: validator, off-chain, app tab and MCP tools ([`spec/market.md`](../spec/market.md)); first listing and sale on preprod (`2c65c66d…cb40`) |
 | **Exit** | Purchase at the residual price, return, termination after default, or expiry of the option | Live on preprod |
 
 ## 3. Users
@@ -133,7 +133,7 @@ N  leasing companies on a paid plan; m = US$ 500 a month (assumption, roadmap)
 | s, share sold on the market | 20% | 40% | 60% |
 | p, price / face | 0.90 | 0.90 | 0.90 |
 | N, paying leasing companies | 3 | 10 | 25 |
-| **Market fee (in code)** = V·s·p·1% | US$ 3,600 | US$ 36,000 | US$ 270,000 |
+| **Market fee (live)** = V·s·p·1% | US$ 3,600 | US$ 36,000 | US$ 270,000 |
 | Origination fee (roadmap) = V·0.5% | US$ 10,000 | US$ 50,000 | US$ 250,000 |
 | SaaS (roadmap) = N·500·12 | US$ 18,000 | US$ 60,000 | US$ 150,000 |
 | **Total** | **US$ 31,600** | **US$ 146,000** | **US$ 670,000** |
