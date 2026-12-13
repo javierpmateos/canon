@@ -1,9 +1,11 @@
 // Canon MCP server: lets an AI agent read Canon leases on preprod, quote
-// installments and yields, and explain the rules before a user signs.
+// installments and yields, discover, price and screen lessor positions on
+// Canon Market, and explain the rules before a user signs.
 //
 // Read only. It holds no wallet and builds no transaction: every tool reads the
 // chain through a Blockfrost-compatible API (Demeter or Blockfrost) and runs
-// the same pure functions the app and the CLI use (off-chain/src).
+// the same pure functions the app and the CLI use (off-chain/src). The bridge
+// to action is a link to the app (MARKET_LINK_BASE), where the human signs.
 //
 //   npx tsx server.ts           MCP over stdio (Claude Desktop, Claude Code…)
 //   npx tsx server.ts --http    MCP over Streamable HTTP on $PORT (default 8787), path /mcp
@@ -16,14 +18,27 @@ import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BlockfrostProvider } from "@meshsdk/core";
+import { BlockfrostProvider, serializeData } from "@meshsdk/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 
-import { decodeLeaseDatum, dueAt, indexedAmount, type LeaseDatum, leaseStatus, stateName } from "../off-chain/src/canon.js";
+import {
+  addressData,
+  type Currency,
+  decodeLeaseDatum,
+  dueAt,
+  indexedAmount,
+  type Lease,
+  type LeaseDatum,
+  leaseStatus,
+  lessorName,
+  stateName,
+} from "../off-chain/src/canon.js";
 import { type CanonConfig, decodeCanonSettings } from "../off-chain/src/canon-settings.js";
+import { BUY_TTL_MS, checkListingDatum, decodeListingDatum, type ListingDatum, type MarketDeployment, marketFee } from "../off-chain/src/market.js";
+import { type PositionRisk, presentValue, QUOTE_RATES, quotePosition } from "../off-chain/src/valuation.js";
 import { annualizedIrr, remainingFlows, totalOf } from "../off-chain/src/yield.js";
 
 // ------------------------------------------------------------------ chain access
@@ -40,13 +55,22 @@ export type Deployment = {
   network: string;
   settings: { policyId: string; tokenName: string; address: string };
   canon: { scriptAddress: string; policyId: string };
+  /** Canon Market (spec/market.md); absent before the market is deployed. */
+  market?: MarketDeployment;
 };
+
+type LeaseUtxo = { datum: LeaseDatum; deposit: bigint; at: string };
+/** A well-formed listing at the market script (spec/market.md). */
+export type MarketListing = { txHash: string; outputIndex: number; datum: ListingDatum; lovelace: bigint };
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const loadDeployment = (): Deployment =>
   JSON.parse(readFileSync(resolve(here, "../deployments/preprod.json"), "utf8"));
 
 const EXPLORER = "https://preprod.cardanoscan.io";
+/** The app's market view: `${MARKET_LINK_BASE}<txHash>-<outputIndex>` opens one listing, where the human buys it with their own wallet. */
+export const MARKET_LINK_BASE = "https://javierpmateos.github.io/canon/#market/";
+export const buyLink = (txHash: string, outputIndex: number) => `${MARKET_LINK_BASE}${txHash}-${outputIndex}`;
 const ada = (lovelace: bigint) => (Number(lovelace) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
 const isAda = (t: LeaseDatum["terms"]) => t.currency.policyId === "";
 /** An amount in the lease's own currency: ada, or a native token in its smallest unit (its decimals are not on chain). */
@@ -123,6 +147,34 @@ export class CanonReader {
     if (!l) throw new Error(`No live Canon lease with id ${id} (it may be closed, or the id is wrong)`);
     return l;
   }
+
+  /** Every well-formed listing at the market script: a listing datum anyone
+   * could buy against (Buy rule 2), holding ada and exactly its lessor token
+   * (rule 3). Anything else at the address is ignored. Null when the
+   * deployment has no market. */
+  listings(): Promise<MarketListing[] | null> {
+    const m = this.dep.market;
+    if (!m) return Promise.resolve(null);
+    return this.cached("listings", async () => {
+      const networkId = this.dep.network === "mainnet" ? 1 : 0;
+      const out: MarketListing[] = [];
+      for (const u of await this.fetcher.fetchAddressUTxOs(m.scriptAddress)) {
+        if (!u.output.plutusData) continue;
+        let datum: ListingDatum;
+        try {
+          datum = decodeListingDatum(u.output.plutusData, networkId);
+          checkListingDatum(datum, m.params.canonPolicy);
+        } catch {
+          continue; // not a listing anyone could buy
+        }
+        const assets = u.output.amount.filter((a) => a.unit !== "lovelace" && BigInt(a.quantity) !== 0n);
+        if (assets.length !== 1 || assets[0]!.unit !== m.params.canonPolicy + lessorName(datum.leaseId) || assets[0]!.quantity !== "1") continue;
+        const lovelace = u.output.amount.filter((a) => a.unit === "lovelace").reduce((s, a) => s + BigInt(a.quantity), 0n);
+        out.push({ txHash: u.input.txHash, outputIndex: u.input.outputIndex, datum, lovelace });
+      }
+      return out;
+    });
+  }
 }
 
 // ------------------------------------------------------------------ views
@@ -194,6 +246,186 @@ function detail(l: { datum: LeaseDatum; deposit: bigint; at: string }, now: numb
   };
 }
 
+// ------------------------------------------------------------------ market views
+
+/** An amount in a currency: ada as ada and lovelace strings, a native token in its smallest unit. */
+const amountIn = (x: bigint, c: Currency) =>
+  c.policyId === ""
+    ? { ada: ada(x), lovelace: x.toString() }
+    : { amount: x.toString(), unit: `${c.policyId}.${c.assetName}`, note: "smallest unit of that token" };
+const amountText = (x: bigint, c: Currency) => (c.policyId === "" ? `${ada(x)} ada` : `${x} of ${c.policyId}.${c.assetName} (smallest unit)`);
+const currencyName = (c: Currency) => (c.policyId === "" ? "ada" : `${c.policyId}.${c.assetName}`);
+const sameCurrency = (a: Currency, b: Currency) => a.policyId === b.policyId && a.assetName === b.assetName;
+/** The same plutus Address, as the market validator compares them. */
+const sameAddress = (a: string, b: string) => serializeData(addressData(a)) === serializeData(addressData(b));
+const pct = (r: number | null) => (r === null ? null : `${(r * 100).toFixed(2)}%`);
+
+/** A listing's risks: valuation.ts's, plus a price in another currency than the lease's (no IRR then). */
+export type ListingRisk = PositionRisk | "currency-mismatch";
+const RISKS = ["arrears", "defaulted", "index-stale", "index-unknown", "near-term", "not-ada", "too-long", "currency-mismatch"] as const;
+
+/** A listing priced against its lease: the numbers every market tool shows. */
+type Priced = {
+  l: MarketListing;
+  lease: LeaseUtxo;
+  fee: bigint;
+  toTreasury: boolean;
+  /** Whether the price is in the lease's currency: an IRR needs both in one. */
+  comparable: boolean;
+  quote: ReturnType<typeof quotePosition>;
+  irr: number | null;
+  risks: ListingRisk[];
+};
+
+type MarketState = {
+  m: MarketDeployment;
+  now: number;
+  config: CanonConfig;
+  live: Priced[];
+  /** Well-formed listings whose lease is not live: no Buy can succeed (rule 4). */
+  unbuyable: { listing: string; leaseId: string; reason: string }[];
+};
+
+const NOT_DEPLOYED = (network: string) => ({
+  marketDeployed: false,
+  message: `Canon Market is not deployed on ${network} in this server's deployment file (no market block): there are no listings to read. Lessor positions can still be read with canon_leases and priced with canon_yield.`,
+});
+
+async function marketState(reader: CanonReader): Promise<MarketState | null> {
+  const m = reader.dep.market;
+  if (!m) return null;
+  const [listings, leases, { config }, now] = await Promise.all([reader.listings(), reader.leases(), reader.settings(), reader.now()]);
+  const live: Priced[] = [];
+  const unbuyable: MarketState["unbuyable"] = [];
+  for (const l of listings ?? []) {
+    const lease = leases.find((x) => x.datum.leaseId === l.datum.leaseId);
+    if (!lease) {
+      unbuyable.push({ listing: `${l.txHash}#${l.outputIndex}`, leaseId: l.datum.leaseId, reason: "its lease is not live (closed, or never existed): a Buy is refused" });
+      continue;
+    }
+    const d = l.datum;
+    const toTreasury = sameAddress(d.payTo, m.params.treasury);
+    const fee = toTreasury ? 0n : marketFee(d.price, m.params.feeBps);
+    const comparable = sameCurrency(d.currency, lease.datum.terms.currency);
+    const quote = quotePosition({ datum: lease.datum } as Lease, d.price, now, config);
+    const risks: ListingRisk[] = [...quote.risks];
+    if (!comparable) risks.push("currency-mismatch");
+    live.push({ l, lease, fee, toTreasury, comparable, quote, irr: comparable ? quote.irr : null, risks });
+  }
+  return { m, now, config, live, unbuyable };
+}
+
+const refOf = (l: MarketListing) => `${l.txHash}#${l.outputIndex}`;
+
+/** Discount of the ask to the present value at `rate`: (PV - price) / PV. Positive: priced below PV. */
+function discountTo(p: Priced, rate: number, now: number): { pv: number; discount: number } | null {
+  if (!p.comparable || p.quote.flows.length === 0) return null;
+  const pv = presentValue(p.quote.flows, rate, now);
+  return pv > 0 ? { pv, discount: (pv - Number(p.l.datum.price)) / pv } : null;
+}
+
+function listingSummary(p: Priced, s: MarketState) {
+  const { l, lease, quote } = p;
+  const d = l.datum;
+  const t = lease.datum.terms;
+  const st = leaseStatus(lease.datum, s.now, s.config);
+  return {
+    listing: refOf(l),
+    txHash: l.txHash,
+    outputIndex: l.outputIndex,
+    leaseId: d.leaseId,
+    asset: lease.datum.legal.assetReference,
+    jurisdiction: lease.datum.legal.jurisdiction,
+    priceCurrency: currencyName(d.currency),
+    price: amountIn(d.price, d.currency),
+    fee: amountIn(p.fee, d.currency),
+    feeNote: p.toTreasury ? "the price is paid to the treasury itself: the whole price goes there, no separate fee" : `${s.m.params.feeBps} bps of the price, rounded down`,
+    sellerNet: amountIn(d.price - p.fee, d.currency),
+    leaseCurrency: currencyName(t.currency),
+    leaseStatus: st.status,
+    paid: `${lease.datum.paid}/${t.installments}`,
+    overdueInstallments: st.overdue,
+    nextDue: iso(st.status === "completed" ? null : st.nextDue),
+    indexed: t.indexed,
+    remainingFlows: {
+      count: quote.flows.length,
+      total: amountIn(quote.total, t.currency),
+      lastAt: iso(quote.flows.length ? Math.max(...quote.flows.map((f) => f.at)) : null),
+    },
+    contractualIrr: pct(p.irr),
+    irr: p.irr,
+    ...(p.irr === null
+      ? {
+          irrNote: p.comparable
+            ? "undefined: the price is at or below what is already due (overdue installments count as collected now), or above what every flow could return, or there is nothing left to annualise over"
+            : "none: the price and the lease are in different currencies",
+        }
+      : {}),
+    presentValues: p.comparable
+      ? quote.presentValues.map((v) => ({ rate: pct(v.rate), value: amountIn(BigInt(Math.round(v.value)), t.currency) }))
+      : [],
+    risks: p.risks,
+    buyLink: buyLink(l.txHash, l.outputIndex),
+    explorer: `${EXPLORER}/transaction/${l.txHash}`,
+  };
+}
+
+function listingDetail(p: Priced, s: MarketState) {
+  const { l, lease, quote } = p;
+  const d = l.datum;
+  const t = lease.datum.terms;
+  const st = leaseStatus(lease.datum, s.now, s.config);
+  const purchase = quote.flows.find((f) => f.kind === "purchase");
+  const nextK = lease.datum.paid + 1;
+  const pays = [
+    {
+      to: d.payTo,
+      amount: amountIn(d.price - p.fee, d.currency),
+      what: p.toTreasury ? "the whole price (the listing is paid to the treasury itself)" : "the seller's price net of the platform fee",
+    },
+    ...(p.fee > 0n ? [{ to: s.m.params.treasury, amount: amountIn(p.fee, d.currency), what: `the platform fee, ${s.m.params.feeBps} bps of the price, rounded down` }] : []),
+  ];
+  return {
+    ...listingSummary(p, s),
+    seller: { credential: d.seller.kind, hash: d.seller.hash, payTo: d.payTo },
+    listingHoldsAda: ada(l.lovelace),
+    assumptions: quote.assumptions,
+    flows: quote.flows.map((f) => ({ at: iso(f.at), kind: f.kind, amount: amountIn(f.amount, t.currency), overdue: f.at < s.now })),
+    lease: detail(lease, s.now, s.config),
+    buyTransaction: {
+      whoMayBuy: "Anyone, by paying the price: the seller does nothing more. First valid Buy wins.",
+      pays: pays.map((x) => ({ ...x, taggedWith: `this listing's output reference (${refOf(l)}), so one payment pays for one listing only` })),
+      buyerReceives: `The lessor token (${s.m.params.canonPolicy}.${lessorName(d.leaseId)}), at the buyer's own address.`,
+      becomesPayout:
+        `In the same transaction the lease's payout is changed to the buyer's address (Canon SetPayout, allowed because the lessor token is spent from the listing), ` +
+        `so ${st.status === "completed" ? "the purchase price" : `installment ${nextK}, due ${iso(dueAt(t, nextK))},`} and every later payment go to the buyer. ` +
+        `If the lease already pays the buyer's address, the lease is only referenced. Current payout: ${lease.datum.payout}.`,
+      alsoChecked: "The market validator requires the lease to be live (its state token at the Canon script) and not closed in the same transaction; a Buy mints and burns nothing.",
+      buyerCosts: `The price, the network fee, and the ledger minimum of ada for each output: a payment in ada below that minimum is raised to it, at the buyer's cost.`,
+      listingAda: `The ${ada(l.lovelace)} ada the listing holds goes back to the seller with the price (the app and CLI build it so; the validator only requires the price).`,
+      validity: `The transaction is valid for ${BUY_TTL_MS / 60_000} minutes after the app builds it.`,
+      notGuaranteed: [
+        "That the lessee pays: the IRR and present values assume every remaining installment is paid on its due date. Arrears reduce the return; a default can end the flows (the lessor may then terminate and keep the deposit).",
+        purchase
+          ? `That the lessee buys the asset: the purchase price (${amountText(purchase.amount, t.currency)}) is counted at the last due date, but the lessee may return the asset instead.`
+          : "There is no purchase price: the flows are the installments only.",
+        ...(t.indexed ? ["The nominal amounts of an indexed lease: they follow the index; the flows are valued at today's index (a real return)."] : []),
+        ...(t.prepayWindow == null ? ["The timing: this lease allows prepayment at any time, so flows can arrive earlier than scheduled."] : []),
+        "That the listing is still there: the seller may cancel it or someone else may buy it first. These reads may be up to 15 seconds old.",
+        `The real-world asset and agreement (${lease.datum.legal.assetReference}, ${lease.datum.legal.jurisdiction}, agreement hash ${lease.datum.legal.agreementHash}): enforcing them happens off chain.`,
+      ],
+      howToBuy: `This server never builds, signs or submits a transaction. Give the human the buyLink (${buyLink(l.txHash, l.outputIndex)}): the app shows the listing, builds the Buy, and the human signs it with their own wallet.`,
+    },
+  };
+}
+
+function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+}
+
 const EXPLAIN: Record<string, string> = {
   lifecycle: `A Canon lease is one UTxO at the canon script, holding the lessee's deposit and a unique state token. Origination mints that state token and a lessor token; both parties sign (the lessee signs the terms and the lessor's key signs and receives the lessor token). Anyone may pay installment paid+1 to the payout address; each payment is tagged with the lease's output reference so one payment cannot count twice. After the last installment the lessee either buys the asset (pays the purchase price) or returns it; both close the lease. If an installment is not paid by its due date plus the grace period, the lessor-token holder may declare a default; paying everything due cures it. After a further termination delay with the default still standing, the lessor may terminate and keep the deposit.`,
   prepayment: `Whether installments may be paid ahead is a term chosen at origination (prepay_window). None: any installment may be paid at any time, in full, at the index of the day, with no discount. A window w: installment k may be paid only from due(k) - w, judged at the transaction's validity lower bound (a time the ledger guarantees has passed), so a payment cannot be back-dated into the window. The window is only a floor: overdue installments can always be paid, so a window of zero never traps a lessee in arrears. A fixed window makes the flows bought with the lessor token predictable. Where the lessee is a consumer, local law may grant a right to prepay; such leases should be originated without a window.`,
@@ -202,7 +434,8 @@ const EXPLAIN: Record<string, string> = {
   late_fee: `A lease may carry a late fee (late_fee), fixed at origination and indexed like the installment. An installment paid after its grace period must also pay the fee. Lateness is judged at the transaction's validity upper bound, a time the ledger guarantees has not passed yet, so a late payer cannot dodge the fee by back-dating; a lease with a fee therefore needs payments with a finite upper bound. Overdue installments, fee included, can always be paid.`,
   purchase_option: `After the last installment the lessee buys the asset (pays the purchase price) or returns it. A lease may set a deadline for that choice (option_window). Once it has passed after the last due date, the lessor-token holder may close a fully paid lease the lessee has neither bought nor returned (Expire) and keep the deposit, which secures the asset's return. Until the lessor acts, the lessee may still buy or return. Without a deadline the choice never lapses.`,
   lessor_token: `The lessor position is a native token. Whoever holds it can declare default, terminate, and redirect payments (SetPayout). It can be sold like any asset, so a lessor can assign a lease or a portfolio; to sell it with its cash flows, the sale must also move the payout in the same transaction (the off-chain buyLessorPosition does both, signed by buyer and seller); the investor view prices it by the annualized IRR of the remaining installments plus the purchase option, valued at today's index (a real return).`,
-  security: `Every rule is in one Aiken validator (canon.ak + logic.ak): 214 Canon tests (34 behaviour, 78 attacks, 22 from two independent reviews, 2 from a third and 6 from a fourth, 13 on the prepayment window, 25 on the late fee and the purchase-option deadline, 9 with two leases in one transaction, 25 property-based), mutation testing (204 mutants; every one that compiles is killed except 4 provably equivalent), a lifecycle fuzzer against the compiled validator, and a full lifecycle on a Yaci devnet. See SECURITY.md in https://github.com/javierpmateos/canon.`,
+  security: `Every rule is in one Aiken validator (canon.ak + logic.ak): 214 Canon tests (34 behaviour, 78 security tests (77 of them attacks), 22 from two independent reviews, 2 from a third and 6 from a fourth, 13 on the prepayment window, 25 on the late fee and the purchase-option deadline, 9 with two leases in one transaction, 25 property-based), mutation testing (204 mutants; every one that compiles is killed except 4 provably equivalent), a lifecycle fuzzer against the compiled validator, and a full lifecycle on a Yaci devnet. Canon Market, the secondary market for lessor tokens, is a separate validator (market.ak) with 103 tests of its own (28 attacks, 12 that run it together with Canon on one transaction, 12 property-based, 37 from an independent audit whose five fixed findings M1-M5 are kept as attack tests that must be refused), mutation testing (all 38 compiling mutants killed) and a differential fuzzer (380 random market histories, 2,992 tampered transactions, all rejected). See SECURITY.md in https://github.com/javierpmateos/canon.`,
+  market: `Canon Market is where lessor positions change hands. Listing: the holder of a lessor token sends it to the market script with a price (in ada or a native token, never a Canon token) and an address to be paid at; the token sits in its own UTxO with a little ada. Buying: anyone may buy by paying the price, with no action from the seller. The seller's address receives the price minus the platform fee and the treasury receives the fee (fee_bps of the price, rounded down; 100 bps = 1% on preprod); both payments carry the listing's output reference, so one payment can pay for one listing only and never counts as a lease installment. The buyer takes the lessor token, and in the same transaction the lease's payout is switched to the buyer (Canon's SetPayout, allowed because the lessor token is being spent from the listing): the next installment already goes to the buyer, and there is no moment when the buyer holds the token but the seller still collects. Cancelling: only the seller's credential may take the listing back. The independent audit's fixed rules, in plain words: M1, a listing paid to the treasury itself must receive the whole price there, so one output cannot count as both seller's share and fee; M2, a position can be bought only while its lease is live and not being closed in the same transaction, so nobody pays for a lease that ends at once; M3, a listing must hold exactly the lessor token it advertises and no other Canon token, so no second position is given away at that price; M4, the price cannot be in a Canon token, so the buyer cannot pay the seller with the very token it takes; M5, a fee outside 0 to 100% makes the market refuse every sale instead of paying the seller nothing. What a Buy does not guarantee: that the lessee pays on time, that the purchase option is exercised, or the off-chain asset and agreement; quoted IRRs are contractual, not risk-adjusted. This MCP server never builds, signs or submits a transaction: it reads listings, prices them with the same functions as the app, and hands the human a link to the listing in the app, where they review and sign with their own wallet.`,
 };
 
 // ------------------------------------------------------------------ the MCP server
@@ -213,11 +446,15 @@ const json = (v: unknown) => ({
 
 export function makeServer(reader: CanonReader): McpServer {
   const server = new McpServer(
-    { name: "canon", version: "0.1.0" },
+    { name: "canon", version: "0.2.0" },
     {
       instructions:
         "Canon: on-chain financial leasing on Cardano preprod (fixed or inflation-indexed installments, purchase option, curable default). " +
-        "These tools are read only: they never sign or submit. Use canon_explain before advising a user, and quote amounts from canon_lease rather than computing them yourself.",
+        "Canon Market is its secondary market: lessor tokens (the right to a lease's remaining installments and purchase price) listed at a price that anyone may pay. " +
+        "To find or compare positions use canon_market (every listing), canon_screen (filter and rank for an investor), canon_market_listing (one listing, and exactly what a Buy does) and canon_market_stats. " +
+        "Quote prices, fees, IRRs and present values from these tools; never compute yields yourself, and say they are contractual (every installment paid on time), not risk-adjusted, and name any risk flags. " +
+        "These tools are read only: they never build, sign or submit. To act, give the human the buyLink of a listing: they review it in the Canon app and sign with their own wallet. " +
+        "Use canon_explain (topics market, lessor_token, default…) before advising a user, and quote lease amounts from canon_lease rather than computing them yourself.",
     },
   );
   const ro = { readOnlyHint: true, openWorldHint: true } as const;
@@ -332,11 +569,212 @@ export function makeServer(reader: CanonReader): McpServer {
     "canon_explain",
     {
       title: "Explain Canon's rules",
-      description: "Plain-language rules of a Canon lease, from the spec, to explain to a user before they sign.",
-      inputSchema: { topic: z.enum(["lifecycle", "prepayment", "late_fee", "purchase_option", "default", "indexation", "lessor_token", "security"]) },
+      description: "Plain-language rules of a Canon lease and of Canon Market, from the spec, to explain to a user before they sign. Use topic market before recommending a listing.",
+      inputSchema: { topic: z.enum(["lifecycle", "prepayment", "late_fee", "purchase_option", "default", "indexation", "lessor_token", "market", "security"]) },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ topic }) => ({ content: [{ type: "text" as const, text: EXPLAIN[topic]! }] }),
+  );
+
+  // -------------------------------------------------------------- Canon Market
+
+  const pickedRisks = z.enum(RISKS);
+
+  server.registerTool(
+    "canon_market",
+    {
+      title: "Canon Market listings",
+      description:
+        "Every lessor position for sale on Canon Market (preprod), each with its ask price, platform fee and seller net, the lease's status, what the position still collects, " +
+        "the contractual IRR at the ask, present values at 10/20/40% a year, risk flags, and a buyLink that opens the listing in the Canon app for the human to buy. " +
+        "Use it to show what is for sale; use canon_screen to filter and rank for an investor, canon_market_listing for one listing in full.",
+      inputSchema: {},
+      annotations: ro,
+    },
+    async () => {
+      const s = await marketState(reader);
+      if (!s) return json(NOT_DEPLOYED(reader.dep.network));
+      return json({
+        chainTime: iso(s.now),
+        marketScript: s.m.scriptAddress,
+        feeBps: s.m.params.feeBps,
+        listings: s.live.map((p) => listingSummary(p, s)),
+        ...(s.unbuyable.length ? { unbuyable: s.unbuyable } : {}),
+        note: "IRRs and present values are contractual (every installment on its due date, purchase option exercised), not risk-adjusted. This server cannot buy: give the human the buyLink.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "canon_market_listing",
+    {
+      title: "One Canon Market listing in detail",
+      description:
+        "One listing (by its transaction hash and output index, as in canon_market's txHash and outputIndex) in full: price, fee, seller net, the position's flows and valuation, " +
+        "the lease's terms and installment schedule, and exactly what a Buy transaction does (who is paid what, the buyer becoming the payout, what is not guaranteed). " +
+        "Use it before recommending a listing, then give the human its buyLink.",
+      inputSchema: {
+        tx_hash: z.string().regex(/^[0-9a-fA-F]{64}$/).describe("Transaction hash of the listing UTxO, hex (64 characters)"),
+        output_index: z.number().int().min(0).describe("Output index of the listing UTxO"),
+      },
+      annotations: ro,
+    },
+    async ({ tx_hash, output_index }) => {
+      const s = await marketState(reader);
+      if (!s) return json(NOT_DEPLOYED(reader.dep.network));
+      const h = tx_hash.toLowerCase();
+      const p = s.live.find((x) => x.l.txHash === h && x.l.outputIndex === output_index);
+      if (p) return json({ chainTime: iso(s.now), ...listingDetail(p, s) });
+      const gone = s.unbuyable.find((x) => x.listing === `${h}#${output_index}`);
+      return {
+        ...json({
+          error: gone
+            ? `Listing ${gone.listing} cannot be bought: ${gone.reason}.`
+            : `No live listing at ${h}#${output_index}: it may have been bought or cancelled, or the reference is wrong. canon_market lists the live ones.`,
+        }),
+        isError: true,
+      };
+    },
+  );
+
+  server.registerTool(
+    "canon_screen",
+    {
+      title: "Screen Canon Market listings for an investor",
+      description:
+        "Filter and rank the listings for an investor: a minimum contractual IRR, a maximum price in ada, ada only (default) or any currency, risk flags to exclude " +
+        "(default: arrears, defaulted, index-stale), sorted by IRR or by discount of the ask to the present value at a chosen rate. " +
+        "Returns the ranked matches with their buyLink and, for the rest, why each was excluded with a count per reason. " +
+        "Use it for requests like 'positions yielding over 25% in ada without arrears'.",
+      inputSchema: {
+        min_irr: z.number().optional().describe("Minimum contractual IRR, in percent a year (25 means 25%)"),
+        max_price_ada: z.number().positive().optional().describe("Maximum ask price, in ada"),
+        currency: z.enum(["ada", "any"]).default("ada").describe("ada (default): only listings priced in ada on leases paid in ada; any: also native tokens"),
+        exclude_risks: z.array(pickedRisks).default(["arrears", "defaulted", "index-stale"]).describe("Risk flags that exclude a listing; [] keeps all"),
+        sort: z.enum(["irr", "discount"]).default("irr").describe("irr: highest contractual IRR first; discount: largest discount of the ask to the present value at discount_rate first"),
+        discount_rate: z.number().gt(-100).default(20).describe("Annual rate, in percent, for the present value the discount is measured against"),
+        limit: z.number().int().min(1).max(100).default(20),
+      },
+      annotations: ro,
+    },
+    async ({ min_irr, max_price_ada, currency, exclude_risks, sort, discount_rate, limit }) => {
+      const s = await marketState(reader);
+      if (!s) return json(NOT_DEPLOYED(reader.dep.network));
+      const rate = discount_rate / 100;
+      const matches: { p: Priced; disc: ReturnType<typeof discountTo> }[] = [];
+      const excluded: { listing: string; leaseId: string; reasons: string[] }[] = [];
+      const byReason: Record<string, number> = {};
+      for (const p of s.live) {
+        const d = p.l.datum;
+        const reasons: string[] = [];
+        const priceInAda = d.currency.policyId === "";
+        if (currency === "ada" && !(priceInAda && p.lease.datum.terms.currency.policyId === "")) reasons.push("not-ada");
+        if (max_price_ada !== undefined) {
+          if (!priceInAda) reasons.push("price-not-in-ada");
+          else if (d.price > BigInt(Math.round(max_price_ada * 1_000_000))) reasons.push("price-above-max");
+        }
+        if (min_irr !== undefined) {
+          if (p.irr === null) reasons.push("irr-undefined");
+          else if (p.irr * 100 < min_irr) reasons.push("irr-below-min");
+        }
+        for (const r of p.risks) if ((exclude_risks as string[]).includes(r)) reasons.push(`risk:${r}`);
+        const uniq = [...new Set(reasons)];
+        if (uniq.length) {
+          excluded.push({ listing: refOf(p.l), leaseId: d.leaseId, reasons: uniq });
+          for (const r of uniq) byReason[r] = (byReason[r] ?? 0) + 1;
+        } else matches.push({ p, disc: discountTo(p, rate, s.now) });
+      }
+      const key = (x: (typeof matches)[number]) => (sort === "irr" ? x.p.irr : (x.disc?.discount ?? null));
+      matches.sort((a, b) => {
+        const ka = key(a);
+        const kb = key(b);
+        if (ka === null || kb === null) return ka === null ? (kb === null ? 0 : 1) : -1; // undefined last
+        return kb - ka;
+      });
+      return json({
+        chainTime: iso(s.now),
+        criteria: {
+          minIrr: min_irr === undefined ? null : `${min_irr}%`,
+          maxPriceAda: max_price_ada ?? null,
+          currency,
+          excludeRisks: exclude_risks,
+          sort,
+          discountRate: `${discount_rate}%`,
+        },
+        considered: s.live.length,
+        matched: matches.length,
+        results: matches.slice(0, limit).map(({ p, disc }, i) => {
+          const t = p.lease.datum.terms;
+          return {
+            rank: i + 1,
+            listing: refOf(p.l),
+            txHash: p.l.txHash,
+            outputIndex: p.l.outputIndex,
+            leaseId: p.l.datum.leaseId,
+            asset: p.lease.datum.legal.assetReference,
+            price: amountIn(p.l.datum.price, p.l.datum.currency),
+            sellerNet: amountIn(p.l.datum.price - p.fee, p.l.datum.currency),
+            leaseStatus: p.quote.status,
+            remainingTotal: amountIn(p.quote.total, t.currency),
+            contractualIrr: pct(p.irr),
+            irr: p.irr,
+            presentValueAtRate: disc ? amountIn(BigInt(Math.round(disc.pv)), t.currency) : null,
+            discountToPv: disc ? pct(disc.discount) : null,
+            risks: p.risks,
+            buyLink: buyLink(p.l.txHash, p.l.outputIndex),
+          };
+        }),
+        excludedByReason: byReason,
+        excluded,
+        ...(s.unbuyable.length ? { unbuyable: s.unbuyable.length } : {}),
+        note: "Contractual IRRs (every installment on its due date, purchase option exercised), not risk-adjusted. Check one with canon_market_listing, then give the human its buyLink to review and sign in the app.",
+      });
+    },
+  );
+
+  server.registerTool(
+    "canon_market_stats",
+    {
+      title: "Canon Market overview",
+      description:
+        "The market at a glance: number of live listings, total ask in ada, floor price, lowest/median/highest contractual IRR (ada listings), the platform fee, the treasury and market script, with explorer links. " +
+        "Use it to describe the market as a whole; use canon_market or canon_screen for the listings themselves.",
+      inputSchema: {},
+      annotations: ro,
+    },
+    async () => {
+      const s = await marketState(reader);
+      if (!s) return json(NOT_DEPLOYED(reader.dep.network));
+      const inAda = s.live.filter((p) => p.l.datum.currency.policyId === "");
+      const prices = inAda.map((p) => p.l.datum.price);
+      const irrs = inAda.map((p) => p.irr).filter((x): x is number => x !== null);
+      const totalAsk = prices.reduce((a, b) => a + b, 0n);
+      return json({
+        chainTime: iso(s.now),
+        network: reader.dep.network,
+        listings: s.live.length,
+        listingsPricedInAda: inAda.length,
+        listingsPricedInTokens: s.live.length - inAda.length,
+        unbuyableListings: s.unbuyable.length,
+        totalAsk: amountIn(totalAsk, { policyId: "", assetName: "" }),
+        floorPrice: prices.length ? amountIn(prices.reduce((a, b) => (b < a ? b : a)), { policyId: "", assetName: "" }) : null,
+        contractualIrr: {
+          over: irrs.length,
+          floor: pct(irrs.length ? Math.min(...irrs) : null),
+          median: pct(median(irrs)),
+          max: pct(irrs.length ? Math.max(...irrs) : null),
+        },
+        feeBps: s.m.params.feeBps,
+        fee: `${s.m.params.feeBps / 100}% of the price, rounded down, to the treasury`,
+        treasury: s.m.params.treasury,
+        marketScript: { address: s.m.scriptAddress, hash: s.m.scriptHash },
+        canonPolicy: s.m.params.canonPolicy,
+        explorer: {
+          market: `${EXPLORER}/address/${s.m.scriptAddress}`,
+          treasury: `${EXPLORER}/address/${s.m.params.treasury}`,
+        },
+      });
+    },
   );
 
   return server;
@@ -395,10 +833,10 @@ const BROWSER_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta
 <title>Canon MCP server</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1.2rem;color:#1d2330}code,pre{background:#f1f3f6;border-radius:6px}code{padding:.1em .35em}pre{padding:.8rem 1rem;overflow:auto}</style>
 <h1>Canon MCP server</h1>
-<p>This address is an <a href="https://modelcontextprotocol.io">MCP</a> endpoint for AI agents, not a web page. It is <b>read only</b>: it lists the Canon leases on Cardano preprod, prices the lessor token and explains the rules. It never signs or submits.</p>
+<p>This address is an <a href="https://modelcontextprotocol.io">MCP</a> endpoint for AI agents, not a web page. It is <b>read only</b>: it lists the Canon leases and the Canon Market listings on Cardano preprod, prices lessor positions and explains the rules. It never signs or submits.</p>
 <p>Connect an MCP client to this URL (Streamable HTTP). With Claude Code:</p>
 <pre>claude mcp add --transport http canon https://canon-mcp-urmd.onrender.com/mcp</pre>
-<p>Tools: <code>canon_protocol</code>, <code>canon_leases</code>, <code>canon_lease</code>, <code>canon_yield</code>, <code>canon_quote</code>, <code>canon_explain</code>.</p>
+<p>Tools: <code>canon_protocol</code>, <code>canon_leases</code>, <code>canon_lease</code>, <code>canon_yield</code>, <code>canon_quote</code>, <code>canon_explain</code>, and for Canon Market <code>canon_market</code>, <code>canon_market_listing</code>, <code>canon_screen</code>, <code>canon_market_stats</code>.</p>
 <p>Try the app itself, nothing to install: <a href="https://javierpmateos.github.io/canon/">javierpmateos.github.io/canon</a> · Code: <a href="https://github.com/javierpmateos/canon">github.com/javierpmateos/canon</a></p>
 </html>`;
 
