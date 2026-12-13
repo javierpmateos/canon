@@ -42,8 +42,15 @@ export function Lifecycle({ phase, theme }: { phase: Phase; theme: ThemeId }) {
   );
 }
 
+/** Names for addresses the app knows (the other demo wallet, the market script, its treasury). */
+let names: Record<string, string> = {};
+export function setAddressNames(n: Record<string, string>) {
+  names = n;
+}
+
 function who(addr: string, me: string, isScript: boolean) {
   if (addr === me) return tr("an.you");
+  if (names[addr]) return names[addr];
   if (isScript) return tr("an.contract");
   return short(addr, 12, 6);
 }

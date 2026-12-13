@@ -150,6 +150,39 @@ export function Simulator() {
   );
 }
 
+/** Canon Market in the story: originate → collect → trade → exit, and agents through MCP. */
+export function MarketStory() {
+  useLang();
+  const steps = [
+    ["mkt.s1", "mkt.s1b"],
+    ["mkt.s2", "mkt.s2b"],
+    ["mkt.s3", "mkt.s3b"],
+    ["mkt.s4", "mkt.s4b"],
+  ] as const;
+  return (
+    <section className="mkt-story" aria-labelledby="mkt-title">
+      <p className="stats-kicker">{t("mkt.kicker")}</p>
+      <h3 id="mkt-title">{t("mkt.title")}</h3>
+      <p className="muted">{t("mkt.body")}</p>
+      <ol className="mkt-flow">
+        {steps.map(([title, body], i) => (
+          <li key={title} className={i === 2 ? "is-market" : ""}>
+            <b>{t(title)}</b>
+            <span>{t(body)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mkt-agents">
+        <span>{t("mkt.agents")}</span>{" "}
+        <a href={MCP_URL} target="_blank" rel="noreferrer">
+          {t("mkt.agentsLink")}
+        </a>
+      </p>
+      <p className="muted small">{t("mkt.demo")}</p>
+    </section>
+  );
+}
+
 /** Security in numbers. */
 export function Trust() {
   useLang();
@@ -158,9 +191,9 @@ export function Trust() {
       <h3 id="trust-title">{t("trust.title")}</h3>
       <p className="muted">{t("trust.body")}</p>
       <div className="trust-row">
-        <div className="stat"><b><CountUp value={214} /></b><span>{t("trust.tests")}</span></div>
-        <div className="stat"><b><CountUp value={204} /></b><span>{t("trust.mutants")}</span></div>
-        <div className="stat"><b><CountUp value={4} /></b><span>{t("trust.reviews")}</span></div>
+        <div className="stat"><b><CountUp value={317} /></b><span>{t("trust.tests")}</span></div>
+        <div className="stat"><b><CountUp value={270} /></b><span>{t("trust.mutants")}</span></div>
+        <div className="stat"><b><CountUp value={5} /></b><span>{t("trust.reviews")}</span></div>
         <div className="stat"><b>100 %</b><span>{t("trust.open")}</span></div>
       </div>
       <p className="about-more">

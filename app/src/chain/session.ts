@@ -27,6 +27,13 @@ import { t } from "../i18n";
 export type Mode = "demo" | "devnet" | "wallet";
 
 /**
+ * Demo identities. The demo has two wallets in this browser on the same
+ * simulated chain: "main" plays lessee, lessor and protocol admin; "investor"
+ * is a second, independent wallet that buys positions on Canon Market.
+ */
+export type DemoRole = "main" | "investor";
+
+/**
  * Lo que la app usa de una wallet (MeshWallet y BrowserWallet lo cumplen).
  * A los contratos se la pasamos como `TxWallet` con `payerOf(session)`.
  */
@@ -61,6 +68,8 @@ export type Session = {
   topup?(): Promise<void>;
   reset?(): void;
   sim?: SimChain;
+  /** Demo only: which demo identity this session signs as, and both identities' addresses. */
+  demo?: { role: DemoRole; addresses: Record<DemoRole, string> };
   /** Suscripción a cambios (solo demo; las otras redes se refrescan por polling). */
   onChange?(fn: () => void): () => void;
 };
@@ -141,25 +150,36 @@ const latestTime = async (p: GetProvider) => Number((await p.get("blocks/latest"
 // ------------------------------------------------------------------ demo
 let simSingleton: SimChain | null = null;
 
-export async function demoSession(): Promise<Session> {
-  const sim = (simSingleton ??= new SimChain());
+const DEMO_MNEMONIC: Record<DemoRole, string> = { main: "demo:mnemonic", investor: "demo:mnemonic:investor" };
+const DEMO_FUNDS: Record<DemoRole, bigint[]> = {
+  main: [ada(1000), ada(420), ada(150), ada(25), ada(8)],
+  investor: [ada(1500), ada(300), ada(40)],
+};
+
+async function demoWallet(sim: SimChain, role: DemoRole) {
   const wallet = new MeshWallet({
     networkId: 0,
     fetcher: sim,
     submitter: sim,
-    key: { type: "mnemonic", words: mnemonic("demo:mnemonic") },
+    key: { type: "mnemonic", words: mnemonic(DEMO_MNEMONIC[role]) },
   });
   await wallet.init();
   const address = await wallet.getChangeAddress();
-  if ((await sim.fetchAddressUTxOs(address)).length === 0) {
-    sim.fund(address, [ada(1000), ada(420), ada(150), ada(25), ada(8)]);
-  }
+  if ((await sim.fetchAddressUTxOs(address)).length === 0) sim.fund(address, DEMO_FUNDS[role]);
+  return { wallet, address };
+}
+
+export async function demoSession(role: DemoRole = "main"): Promise<Session> {
+  const sim = (simSingleton ??= new SimChain());
+  const main = await demoWallet(sim, "main");
+  const investor = await demoWallet(sim, "investor");
+  const { wallet, address } = role === "main" ? main : investor;
   // La SimChain usa el reloj de slots de preprod: las mismas fechas que verías en preprod.
   const network: NetworkInput = "preprod";
   return {
     mode: "demo",
     networkLabel: "Simulada",
-    walletLabel: "Billetera demo",
+    walletLabel: role === "main" ? "Billetera demo" : "Inversor demo",
     networkId: 0,
     network,
     address,
@@ -167,6 +187,7 @@ export async function demoSession(): Promise<Session> {
     wallet: wallet as unknown as SessionWallet,
     builder: () => new TxBuilder({ network, provider: sim }),
     sim,
+    demo: { role, addresses: { main: main.address, investor: investor.address } },
     invalidate: () => invalidate(sim),
     tip: async () => sim.tip(),
     chainNowMs: async () => sim.nowMs(),
@@ -187,7 +208,7 @@ export async function demoSession(): Promise<Session> {
     reset: () => {
       sim.reset();
       try {
-        for (const k of Object.keys(localStorage)) if (k.endsWith(":demo") || k === "demo:mnemonic") localStorage.removeItem(k);
+        for (const k of Object.keys(localStorage)) if (k.endsWith(":demo") || k.startsWith("demo:mnemonic")) localStorage.removeItem(k);
       } catch {
         /* noop */
       }

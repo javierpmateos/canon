@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { installedWallets, type InstalledWallet, type Mode } from "../chain/session";
 import { THEMES, THEME_ORDER, type ThemeId } from "../themes";
 import { LANGS, LOCALE, setLang, t, useLang } from "../i18n";
-import { Faq, Simulator, Stats, Trust } from "./Landing";
+import { Faq, MarketStory, Simulator, Stats, Trust } from "./Landing";
 
 /** A one-minute explainer (1080p), one file per language (public/video). */
 const videoFor = (lang: string) => `${import.meta.env.BASE_URL}video/canon-${lang}.mp4`;
@@ -22,11 +22,14 @@ export function Connect({
   busy,
   error,
   onPick,
+  marketLink = false,
 }: {
   theme: ThemeId;
   busy: Mode | null;
   error: string | null;
   onPick: (mode: Mode, w?: InstalledWallet) => void;
+  /** Opened through a #market link: say what to do to see it. */
+  marketLink?: boolean;
 }) {
   const lang = useLang();
   const [wallets, setWallets] = useState<InstalledWallet[]>([]);
@@ -57,6 +60,7 @@ export function Connect({
               <li>{t("about.step1")}</li>
               <li>{t("about.step2")}</li>
               <li>{t("about.step3")}</li>
+              <li>{t("about.step4")}</li>
             </ol>
             <p className="about-more">
               <a href="https://github.com/javierpmateos/canon#readme" target="_blank" rel="noreferrer">
@@ -81,6 +85,11 @@ export function Connect({
         )}
         <h2>{t("connect.title")}</h2>
         <p className="muted">{t("connect.sub")}</p>
+        {marketLink && (
+          <p className="market-link" role="note">
+            {t("connect.marketLink")}
+          </p>
+        )}
       </div>
       <div className="connect-grid">
         <button className="connect-card" onClick={() => onPick("demo")} disabled={!!busy}>
@@ -118,12 +127,13 @@ export function Connect({
       {error && <p className="connect-error">{error}</p>}
       <Stats />
       <Simulator />
+      <MarketStory />
       <Trust />
       <section className="roadmap" aria-labelledby="roadmap-title">
         <h3 id="roadmap-title">{t("road.title")}</h3>
         <div className="road-cols">
           {([
-            ["done", t("road.done"), [t("road.d1"), t("road.d2"), t("road.d3"), t("road.d4")]],
+            ["done", t("road.done"), [t("road.d1"), t("road.d5"), t("road.d2"), t("road.d3"), t("road.d4")]],
             ["next", t("road.next"), [t("road.n1"), t("road.n2")]],
             ["later", t("road.later"), [t("road.l1"), t("road.l2")]],
           ] as const).map(([kind, title, items]) => (

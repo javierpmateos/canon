@@ -13,9 +13,11 @@ import { annualizedIrr, remainingFlows, totalOf } from "@offchain/yield";
 import { ada, short, toLovelace } from "../chain/format";
 import type { Session } from "../chain/session";
 import { buildLaunch, canonApi, type CanonView, keyHashOf } from "../contract/canon";
+import { type Listing, listingRef } from "../contract/market";
+import { readBuys } from "./Market";
 import { Glyph } from "./Glyph";
 import type { ThemeId } from "../themes";
-import { getLang, t, useLang } from "../i18n";
+import { getLang, type Key, t, useLang } from "../i18n";
 
 type RunTx = (
   title: string,
@@ -33,6 +35,11 @@ type Props = {
   chainSync: { chain: number; wall: number };
   busy: boolean;
   runTx: RunTx;
+  /** Open listings (null while loading), to mark leases listed on Canon Market. */
+  listings: Listing[] | null;
+  /** Open the market's sell form for a lease, or a listing. */
+  onSell: (leaseId: string) => void;
+  onOpenListing: (ref: string) => void;
 };
 
 const STATUS_KEY = { active: "st.active", arrears: "st.arrears", defaulted: "st.defaulted", completed: "st.completed" } as const;
@@ -106,7 +113,7 @@ function Investor({ lease, index, now, price, setPrice }: {
   );
 }
 
-export function CanonPanel({ session, theme, view, leases, utxos, chainSync, busy, runTx }: Props) {
+export function CanonPanel({ session, theme, view, leases, utxos, chainSync, busy, runTx, listings, onSell, onOpenListing }: Props) {
   useLang();
   const api = view.kind === "live" ? canonApi(session, view.deployment) : null;
   const me = keyHashOf(session.address);
@@ -266,25 +273,15 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
   const [payoutTo, setPayoutTo] = useState<Record<string, string>>({});
   const [tokenPrice, setTokenPrice] = useState<Record<string, string>>({});
 
-  // A guide for the demo and the devnet, where one wallet plays every role.
-  const step = view.kind !== "live" ? 1 : leases.length === 0 ? 2 : leases.some((l) => l.datum.paid > 0) ? 4 : 3;
-  const guide = session.mode !== "wallet" && (
-    <div className="guide" role="note">
-      <p className="guide-title">{t(step === 4 ? "g.done" : "g.title")}</p>
-      <ol>
-        {([1, 2, 3] as const).map((n) => (
-          <li key={n} className={n < step ? "g-done" : n === step ? "g-now" : ""}>
-            <b>{n < step ? "✓" : n}</b> <span>{t(`g.s${n}`)}</span>
-          </li>
-        ))}
-      </ol>
-      <small className="muted">{t(step <= 3 ? (`g.h${step}` as "g.h1") : "g.h4")}</small>
-    </div>
-  );
+  const nameOf = (addr: string) => {
+    if (addr === session.address) return t("mk.you");
+    if (session.demo?.addresses.investor === addr) return t("role.investor");
+    if (session.demo?.addresses.main === addr) return t("role.main");
+    return short(addr, 12, 6);
+  };
 
   return (
     <div className="canon">
-      {guide}
       {protocol}
 
       {api && (
@@ -379,6 +376,7 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
           const deposit = BigInt(l.utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
           const canDeclare = isLessor && st.status === "arrears" && !st.blockedByIndex && st.defaultableFrom !== null && chainNow >= st.defaultableFrom;
           const payOpen = st.payableFrom === null || chainNow >= st.payableFrom;
+          const listed = listings?.find((x) => x.datum.leaseId === d.leaseId);
           const canTerminate = isLessor && st.status === "defaulted" && !st.blockedByIndex && st.terminableFrom !== null && chainNow >= st.terminableFrom;
           return (
             <li key={d.leaseId} className={`lease lease-${st.status}`}>
@@ -409,6 +407,17 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                   {d.defaultDeclaredAt !== null &&
                     // Recorded at the window's upper bound, so it can still be ahead.
                     ` · ${t("l.declared")}${d.defaultDeclaredAt <= chainNow ? ` ${when(d.defaultDeclaredAt, chainNow)}` : ""}`}
+                </small>
+                <small className="l-payout">
+                  {t("l.payTo")} <b title={d.payout}>{nameOf(d.payout)}</b>
+                  {listed && (
+                    <>
+                      {" · "}
+                      <button type="button" className="linkish" onClick={() => onOpenListing(listingRef(listed))}>
+                        {t("l.listed", { price: money(listed.datum.price, d.terms) })}
+                      </button>
+                    </>
+                  )}
                 </small>
                 <Investor lease={l} index={index} now={chainNow} price={tokenPrice[d.leaseId] ?? ""}
                   setPrice={(v) => setTokenPrice({ ...tokenPrice, [d.leaseId]: v })} />
@@ -462,6 +471,11 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
                 {isLessor && st.status === "defaulted" && !st.blockedByIndex && !canTerminate && st.terminableFrom !== null && (
                   <small className="muted">{t("l.terminateFrom", { when: when(st.terminableFrom, chainNow) })}</small>
                 )}
+                {isLessor && (
+                  <button className="btn btn-sm" disabled={busy} onClick={() => onSell(d.leaseId)}>
+                    {t("l.sell")}
+                  </button>
+                )}
                 {isLessor && st.status !== "completed" && (
                   <form
                     className="payout"
@@ -486,6 +500,49 @@ export function CanonPanel({ session, theme, view, leases, utxos, chainSync, bus
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * The demo / devnet walkthrough. In the demo it runs on to the market: list
+ * the lessor position, buy it as the second demo wallet (the investor) and
+ * see the next installment go to the buyer. The devnet has one wallet, so
+ * it stops at the lease.
+ */
+export function DemoGuide({ session, view, leases, listings }: { session: Session; view: CanonView; leases: Lease[]; listings: Listing[] | null }) {
+  useLang();
+  if (session.mode === "wallet") return null;
+  const investor = session.demo?.addresses.investor;
+  const buys = session.demo ? readBuys() : {};
+  const bought = !!investor && leases.some((l) => l.datum.payout === investor);
+  const done = [
+    view.kind === "live",
+    leases.length > 0 || (listings?.length ?? 0) > 0,
+    leases.some((l) => l.datum.paid > 0),
+    ...(session.demo
+      ? [
+          (listings?.length ?? 0) > 0 || bought,
+          bought,
+          leases.some((l) => l.datum.payout === investor && buys[l.datum.leaseId] !== undefined && l.datum.paid > buys[l.datum.leaseId]!),
+        ]
+      : []),
+  ];
+  const now = done.indexOf(false); // -1: all done
+  const six = done.length === 6;
+  const hint = (n: number): Key =>
+    n === -1 ? (six ? "g.mEnd" : "g.h4") : n < 3 ? (`g.h${n + 1}` as Key) : (`g.m${n + 1}` as Key);
+  return (
+    <div className="guide" role="note">
+      <p className="guide-title">{t(now === -1 ? (six ? "g.done6" : "g.done") : six ? "g.title6" : "g.title")}</p>
+      <ol>
+        {done.map((ok, i) => (
+          <li key={i} className={ok ? "g-done" : i === now ? "g-now" : ""}>
+            <b>{ok ? "✓" : i + 1}</b> <span>{t(`g.s${i + 1}` as Key)}</span>
+          </li>
+        ))}
+      </ol>
+      <small className="muted">{t(hint(now))}</small>
     </div>
   );
 }
