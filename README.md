@@ -8,8 +8,11 @@ A company that needs a tractor, a truck or a machine often leases it: it pays
 installments and, at the end, buys the asset for a residual price or gives it
 back. Canon puts that contract on chain. Each lease is one UTxO that enforces
 the schedule, arrears, default and its cure, and the purchase option. The
-lessor's position is a native token that can be sold, so a portfolio of
-leases can be financed by investors.
+lessor's position is a native token, and **Canon Market** lets anyone buy it
+from a listing in one transaction that also redirects the installments to the
+buyer, so a portfolio of leases can be financed by investors. AI agents can
+find, price and screen those positions through Canon's MCP server and hand a
+person a link to buy one: originate, collect, trade, exit.
 
 Installments can be **indexed** to a published index (for example Argentina's
 UVA inflation unit), so the lessor keeps their real value in high-inflation
@@ -20,6 +23,19 @@ Built solo for the Cardano DevX Hackathon (December 2026).
 
 **Try it in the browser, nothing to install:** [javierpmateos.github.io/canon](https://javierpmateos.github.io/canon/)
 (demo mode: a simulated chain running the real validator; with Lace or Eternl set to preprod, the real contracts on preprod; English, Spanish and Portuguese).
+
+## Business model
+
+Canon is the platform for tokenized financial leasing on Cardano: originate,
+collect, trade, exit. It earns **1% of every sale of a lessor position** on
+its market, a fee the `market` validator enforces on chain (`fee_bps = 100`
+to a treasury). An origination fee, a hosted service for leasing companies,
+the index feed and premium analytics for agents are on the roadmap, not in
+the code. Argentina comes first: its leasing portfolio was US$ 927 million in
+September 2026, 49.2% of it with SMEs, and its lessors already index to UVA.
+Sources, assumptions and a scenario table in
+[`docs/business.md`](docs/business.md); the pitch deck is
+[`docs/pitch/canon-pitch.pdf`](docs/pitch/canon-pitch.pdf).
 
 ## Team
 
@@ -103,9 +119,44 @@ reading the official source (the BCRA publishes UVA and CER daily), move the
 administrator to a multisig of lessors, and cap the change between two
 publications.
 
+### Secondary market
+
+The holder of a lessor token can **list** it at a price, and **anyone** can
+buy it without the seller's action. The `market` validator
+(`on-chain/validators/market.ak`, rules in [`spec/market.md`](spec/market.md))
+holds each listing as a UTxO with exactly one lessor token and accepts:
+
+- **Buy** only while the lease is live (its state token is at the Canon
+  script, spent or referenced), with at least `price − fee` to the seller's
+  `pay_to` and the fee, `price × fee_bps / 10000`, to the treasury. Both
+  outputs are tagged with the listing's own reference, so one payment settles
+  one listing and cannot pass for a Canon installment.
+- **Cancel** only with the seller's authorisation (a signature, or withdraw-0
+  for a script, through contracts-library `authorization`).
+
+The listing is not at the Canon script, so the token in it counts as the
+lessor's presence: the off-chain `buy` uses that to `SetPayout` the lease to
+the buyer in the same transaction, and the buyer collects the next
+installment. The fee is a deployment parameter: 100 bps (1%) on preprod.
+After the independent audit (M1–M5 in [`SECURITY.md`](SECURITY.md)) a Buy
+also requires a fee rate between 0 and 100%, a price not in a Canon token,
+exactly one Canon token in the listing, and no burn of the lease's state token
+in the same transaction.
+Off-chain, `off-chain/src/market.ts` lists, cancels and buys, and
+`off-chain/src/valuation.ts` prices a position (remaining flows, present
+value, IRR, risk flags) for the app's investor view and the MCP server.
+
+In the app, the **Market** tab lists positions with the ask, the fee, the
+buyer's contractual IRR, the present value at 10/20/40% and risk flags; a
+lessor sells from the lease card, and a buyer buys in one click. In demo mode a
+second "Investor" wallet lives in the same browser, so the whole cycle runs
+with no wallet: originate, pay, list, buy as the investor, and watch the next
+installment reach the investor. A link `#market/<txHash>-<index>` opens one
+listing; the MCP server hands those links to people.
+
 ## Run it
 
-Requirements: [just](https://github.com/casey/just), Node 20+, Aiken 1.1.24.
+Requirements: [just](https://github.com/casey/just), Node 22+, Aiken 1.1.24.
 Optional: [Yaci DevKit](https://devkit.yaci.xyz) (`npm i -g @bloxbean/yaci-devkit`) for the devnet tests.
 
 ```bash
@@ -146,12 +197,20 @@ just wallet          # the deployer's address and balance (fund it from the prep
 just deploy 100000   # launch Canon Settings with an initial index → deployments/preprod.json
 just demo-lease      # originate a sample lease
 just status          # index, settings and leases on chain
+just market-deploy   # write the market block (offline: params, script hash and address)
+just demo-listing <leaseId> <priceLovelace>   # list a lessor position you hold
+just market-status   # listings, each with its quote (IRR, present value, risk)
+just market-buy <txHash#index>                # buy one (and become its payout)
 ```
 
 **For AI agents.** `just mcp` runs a read-only [MCP](https://modelcontextprotocol.io)
 server over the deployed protocol: an agent can list leases, read one with its
 schedule at today's index, price the lessor token (IRR) and explain the rules
-to a user before they sign. It never signs or submits. `just mcp-http` serves
+to a user before they sign. On the market it lists every position with its
+IRR, present value and risk flags (`canon_market`), explains exactly what a
+purchase does (`canon_market_listing`), screens for an investor (for example
+"over 25% a year in ada, no arrears": `canon_screen`) and returns a link that
+opens the listing in the app, where the person signs. It never signs or submits. `just mcp-http` serves
 it over HTTP, `render.yaml` hosts it for free, and `just test-mcp` tests every
 tool. **It is live, reading preprod:** connect any MCP client to
 `https://canon-mcp-urmd.onrender.com/mcp` (for example
@@ -169,13 +228,14 @@ these folders were added:
 |---|---|
 | `app/` | The web app behind `just frontend` (Vite + React); `app/.env.example` |
 | `deployments/` | Preprod addresses and policy ids written by `just deploy` |
-| `security/` | Mutation testing (`mutate.py`) and its latest report |
+| `security/` | Mutation testing (`mutate.py`) and its reports for Canon and the market (the differential fuzzers are in `app/security/`) |
 | `mcp/` | A read-only MCP server so an AI agent can read leases and explain them (`mcp/README.md`); `render.yaml` hosts it |
-| `docs/` | The pitch deck (`canon-pitch.pdf`) and images for this README |
-| `.github/workflows/` | Publishes the app to GitHub Pages and keeps the hosted MCP server awake |
+| `docs/` | The business model (`business.md`), the pitch deck and demo script (`pitch/`, built by `pitch/build.py`) and images for this README |
+| `.github/workflows/` | CI on every push (Aiken tests, the blueprint rebuilt and compared with the committed one, off-chain, MCP, app build, both fuzzers), the GitHub Pages app, and the keep-awake ping of the hosted MCP server |
 
 Where each hackathon requirement lives: validators in
-`on-chain/validators/canon.ak` and `on-chain/lib/canon/`, their tests in
+`on-chain/validators/canon.ak` and `on-chain/lib/canon/`, the market in
+`on-chain/validators/market.ak` and `on-chain/lib/market/`, their tests in
 `on-chain/validators/*.test.ak`, the devnet end-to-end test in
 `off-chain/src/canon.integration.test.ts`, the frontend in `app/`, the
 preprod addresses and policy ids in the table below, and the pre-existing
@@ -194,6 +254,21 @@ components at the end of this file.
 | Installment 1 paid from the CLI, inside the window | [`44af3c1c…6b4a`](https://preprod.cardanoscan.io/transaction/44af3c1c0b90aa2f3bd98e165bd850b73244720a94fce09275587e22d7986b4a) |
 | Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (14 Dec 2026, 00:03 UTC) | [`c2d06b82…aafa`](https://preprod.cardanoscan.io/transaction/c2d06b82371421f117e5406334e5f58518bd5d1aa5a519208f525354d643aafa) |
 
+**Canon Market on preprod** (parameters: the Canon policy above, a 1% fee,
+the treasury at the Settings owner's key; `just market-deploy` computes them
+offline from this file):
+
+| What | Value |
+|---|---|
+| Market script hash | `c08ba25b1faba043c2ca6e62bae353cb96f68bea8ea16a6cb63208cb` |
+| Market address (listings) | [`addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc`](https://preprod.cardanoscan.io/address/addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc) |
+| Treasury (1% of each sale) | [`addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr`](https://preprod.cardanoscan.io/address/addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr) |
+
+A spending script needs no transaction to exist, so these values are computed,
+not deployed by a transaction: the market address holds nothing until the
+first `just demo-listing`. Listings and sales made on preprod are recorded in
+`market.listings` of [`deployments/preprod.json`](deployments/preprod.json).
+
 The validator was redeployed six times: after the independent review (R1,
 R2), for two-party origination (R5), for the prepayment window, for R6, for
 the late fee and the purchase-option deadline, and for R7, see
@@ -208,7 +283,15 @@ mode reads this file, so it opens on the deployed protocol.
 
 ## Tests and security
 
-- **244 Aiken tests.** 34 cover the paths a real lease takes and the exact
+- **347 Aiken tests: 214 for Canon, 103 for Canon Market, 30 from the
+  template.** Aiken's summary reports 4010 checks, because each property
+  counts its 100 generated cases. The market's: 14 behaviour, 28 attacks,
+  12 that run the market and Canon validators on the same transaction (the
+  atomic purchase accepted; every way to get the lessor's authority without
+  paying refused), 12 properties, and 37 from an independent audit (M1–M7 in
+  [`SECURITY.md`](SECURITY.md)). Mutation testing kills all 38 market mutants
+  that compile, and a differential fuzzer ran 380 random market histories with
+  2,992 tampered transactions, all rejected. Canon's tests: 34 cover the paths a real lease takes and the exact
   edge of every rule. 25 are property-based: each runs on generated cases and
   shrinks any failure to the smallest counterexample (exact indexation, any
   underpayment rejected, liveness monotone in the window…). 78 are security
@@ -222,8 +305,6 @@ mode reads this file, so it opens on the deployed protocol.
   closing). 9 spend two leases in one transaction: each payment counts for its
   own lease only, a lessor token authorises only its own lease, swapped datums
   and moved deposits are refused.
-  The other 30 are the template's. Aiken's summary reports 2719 checks,
-  because each property counts its 100 generated cases.
 - **Independent review.** A separate agent that had not written the code
   audited the validator with the same fixtures. It found one serious hole:
   the lessor could set a payout address no ledger output can carry, making
@@ -281,9 +362,12 @@ people who make it:
 ## Pre-existing components
 
 Declared as the rules ask. Everything under `on-chain/lib/canon`,
-`on-chain/validators/canon*`, `off-chain/src/canon*`, `app/src/ui/CanonPanel.tsx`,
-`app/src/contract/canon.ts`, `spec/canon.md` and `deployments/` was written
-during the hackathon.
+`on-chain/lib/market`, `on-chain/validators/canon*`, `on-chain/validators/market*`,
+`off-chain/src/canon*`, `off-chain/src/market*`, `off-chain/src/yield*`,
+`off-chain/src/valuation*`, `app/src/ui/CanonPanel.tsx`, `app/src/ui/Market.tsx`,
+`app/src/contract/`, `app/security/canon-lifecycle-fuzz.ts`,
+`app/security/market-fuzz.ts`, `mcp/`, `spec/canon.md`, `spec/market.md`,
+`docs/` and `deployments/` was written during the hackathon.
 
 - **cardano-init template** (commit `00648f6`): the project skeleton, the gift
   card and vesting examples, and their Settings integration. Kept as is.
@@ -305,12 +389,10 @@ AI assistants were used during development.
 - **The index from a verifiable feed** (a Cardano oracle such as Orcfax
   reading the official UVA and CER series), with a multisig publisher and a
   cap on each change.
-- **A secondary market AI agents can read**: listings of lessor tokens on
-  chain (a market script that sells a position only through the atomic
-  assignment above, and never lends the token's authority to whoever spends
-  the listing, the lesson of R6), exposed through the MCP server so an agent
-  can compare leases by yield, arrears and asset, and propose a purchase for
-  its user to sign.
+- **Canon Market in use**: it is built (see *Secondary market* above) and
+  its preprod parameters are computed, but no position has been listed on
+  preprod yet. Next: listings and sales on preprod, then the external audit
+  of `market` together with `canon`.
 - **The lessor token as a regulated asset**: transfer rules (CIP-113
   programmable tokens) for portfolios sold under the CNV's tokenization
   regime.
