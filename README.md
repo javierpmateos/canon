@@ -190,6 +190,9 @@ components at the end of this file.
 | Canon Settings policy id (contracts-library) | [`96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2`](https://preprod.cardanoscan.io/tokenPolicy/96be413ed0970e75762624674e36e966a706c1cc9289ac9e475331d2) |
 | Canon Settings address | [`addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug`](https://preprod.cardanoscan.io/address/addr_test1wzttusf76ztsuatkycjxwn3ka9n2wpkpejfgnty7gafnr5sp2eyug) |
 | Settings launch (initial index 100000) | [`a73e43e6…9de9`](https://preprod.cardanoscan.io/transaction/a73e43e6cbf23555c66220dd49508cc3606859ff284e6347e2421a93047c9de9) |
+| Demo lease `5270b2bd…7ee3` originated (both sign; prepayment window of 60 days, late fee 0.5 ada after a 5-day grace, 30 days to buy or return after the last installment) | [`2b88e474…435c`](https://preprod.cardanoscan.io/transaction/2b88e474ba1c1652c726297526b7d7f0e746a96ef5d91e30653f4b164371435c) |
+| Installment 1 paid from the CLI, inside the window | [`44af3c1c…6b4a`](https://preprod.cardanoscan.io/transaction/44af3c1c0b90aa2f3bd98e165bd850b73244720a94fce09275587e22d7986b4a) |
+| Installment 2 paid with Lace from the app on GitHub Pages, through the hosted `/chain` relay; the lease stays active at 2/3, and installment 3 is payable only once its window opens (14 Dec 2026, 00:03 UTC) | [`c2d06b82…aafa`](https://preprod.cardanoscan.io/transaction/c2d06b82371421f117e5406334e5f58518bd5d1aa5a519208f525354d643aafa) |
 
 The validator was redeployed six times: after the independent review (R1,
 R2), for two-party origination (R5), for the prepayment window, for R6, for
