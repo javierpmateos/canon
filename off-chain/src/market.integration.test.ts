@@ -34,7 +34,15 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function signAndSubmit(built: BuiltTx): Promise<string> {
   await built.sign();
-  await built.submit();
+  try {
+    await built.submit();
+  } catch (e) {
+    // Mesh keeps the node's own words in `cause`: print them, or a refusal
+    // says only that the ledger refused.
+    const cause = (e as { cause?: unknown }).cause;
+    console.error("Ledger refusal:", cause instanceof Error ? cause.message : JSON.stringify(cause, null, 2));
+    throw e;
+  }
   return built.txHash;
 }
 
@@ -137,7 +145,10 @@ async function poll<T>(step: string, fn: () => Promise<T>, ok: (v: T) => boolean
     await waitForTx(provider, buyTx);
     const lease = await poll("payout moved", () => asBuyer.canon.lease(leaseId), (l) => l?.datum.payout === buyer.address);
     const sellerPaid = (await provider.fetchAddressUTxOs(lessor.address)).filter((u) => u.input.txHash === buyTx && u.output.plutusData);
-    expect(sellerPaid.map((u) => u.output.amount.find((a) => a.unit === "lovelace")!.quantity)).toEqual([String(price - marketFee(price, 100))]);
+    expect(sellerPaid.map((u) => u.output.amount.find((a) => a.unit === "lovelace")!.quantity)).toEqual([
+      // The price net of the fee, plus the ada the seller locked with the token.
+      String(price - marketFee(price, 100) + BigInt(listing!.utxo.output.amount.find((a) => a.unit === "lovelace")!.quantity)),
+    ]);
     const token = asBuyer.canon.lessorUnit(leaseId);
     expect((await provider.fetchAddressUTxOs(buyer.address)).some((u) => u.output.amount.some((a) => a.unit === token))).toBe(true);
     expect(await asBuyer.market.listings()).toHaveLength(0);

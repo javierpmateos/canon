@@ -178,7 +178,7 @@ const valueOf = (u: UTxO): ValueMap => {
 const unitOf = (c: Currency) => (c.policyId === "" ? "lovelace" : c.policyId + c.assetName);
 
 /** How long a buy transaction stays valid after `now` (ms). */
-export const BUY_TTL_MS = 600_000;
+export const BUY_TTL_MS = 180_000;
 
 export class MarketContract {
   readonly script: { code: string; version: typeof LANGUAGE_VERSION };

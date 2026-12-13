@@ -275,7 +275,7 @@ describe("MarketContract transactions (parts handed to the builder)", () => {
     expect(continuing.output!.amount).toEqual({ coin: "5000000", multiasset: { [canon.policyId]: { ["01" + LEASE_ID]: "1" } } });
     expect(decodeLeaseDatum(continuing.output!.plutus_data!.value.hex, 0)).toEqual({ ...leaseDatum, payout: BUYER });
     // A short validity: the buy expires if it does not land soon.
-    expect(parts.find((p) => p.kind === "validity")!.until).toBe(1_000_000 + 600_000);
+    expect(parts.find((p) => p.kind === "validity")!.until).toBe(1_000_000 + 180_000);
   });
 
   it("buys with no fee output when the fee rounds to zero, and pays a token price in that token", async () => {

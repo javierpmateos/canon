@@ -295,7 +295,11 @@ transactions from a snapshot of the wallet instead of the wallet itself, so a
 caller that signs with the building wallet (the CLI) had nothing to sign with.
 The offline tests submit unsigned transactions to the emulator and missed it.
 They now pass the wallet, as `CanonContract` does, and an offline test signs a
-listing the way the CLI does (it fails without the fix).
+listing the way the CLI does (it fails without the fix). The same devnet run then
+found two more: a buy valid for 10 minutes reached past the devnet's time
+horizon, so the node could not translate its upper bound into a time (now 3
+minutes, inside any network's horizon); and the test still expected the
+seller to receive only the net price, before the locked ada was returned.
 
 ## Accepted by design
 

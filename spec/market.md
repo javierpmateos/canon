@@ -100,7 +100,7 @@ export function checkListingDatum(d: ListingDatum, canonPolicy?: string): void; 
 export function isPayableAddress(address: string): boolean;                       // canon/logic.ak `payable`
 export function marketValidatorCode(p: MarketParams): string;  // parameters applied
 export const MarketBuy: Data, MarketCancel: Data;              // redeemers
-export const BUY_TTL_MS = 600_000;
+export const BUY_TTL_MS = 180_000;
 
 export class MarketContract {
   constructor(input: { provider; network; wallet; canon: CanonContract; params: MarketParams });
