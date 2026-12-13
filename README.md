@@ -24,6 +24,8 @@ Built solo for the Cardano DevX Hackathon (December 2026).
 **Try it in the browser, nothing to install:** [javierpmateos.github.io/canon](https://javierpmateos.github.io/canon/)
 (demo mode: a simulated chain running the real validator; with Lace or Eternl set to preprod, the real contracts on preprod; English, Spanish and Portuguese).
 
+**Explainer video (70 s):** [English](https://javierpmateos.github.io/canon/video/canon-en.mp4) · [Español](https://javierpmateos.github.io/canon/video/canon-es.mp4) · [Português](https://javierpmateos.github.io/canon/video/canon-pt.mp4) (also on the app's start screen).
+
 ## Business model
 
 Canon is the platform for tokenized financial leasing on Cardano: originate,
