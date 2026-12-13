@@ -1,0 +1,94 @@
+# Every push and pull request: the validators' tests, the blueprint's
+# reproducibility (the committed plutus.json is what this source compiles to,
+# so the script hashes on preprod can be checked against the code), the
+# off-chain library, the MCP server, the app build and a short run of both
+# differential fuzzers against the compiled validators.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  on-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: on-chain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+      - name: Format (Canon and Market sources)
+        run: aiken fmt --check validators/canon*.ak validators/market*.ak lib/canon lib/market
+      - name: Tests (unit, attacks, properties, audits)
+        run: aiken check
+      - name: The committed blueprint is what this source compiles to
+        run: |
+          aiken build
+          git diff --exit-code plutus.json
+          cmp plutus.json ../blueprint/plutus.json
+
+  off-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: off-chain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Tests (offline; the real validators run in Mesh's local evaluator)
+        run: npm test
+      - run: npx tsc --noEmit
+
+  mcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: off-chain
+      - run: npm run bundle-blueprint
+        working-directory: off-chain
+      - run: npm ci --no-audit --no-fund
+        working-directory: mcp
+      - run: npx tsx test.ts
+        working-directory: mcp
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: off-chain
+      - run: npm run bundle-blueprint
+        working-directory: off-chain
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - run: npx tsc -p .
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - name: Lifecycle fuzzer (short run, fixed seed)
+        run: npx tsx security/canon-lifecycle-fuzz.ts --seed 20261213 --runs 10
+        working-directory: app
+      - name: Market fuzzer (short run, fixed seed)
+        run: npx tsx security/market-fuzz.ts --seed 20261213 --runs 6
+        working-directory: app
