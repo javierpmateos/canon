@@ -22,7 +22,7 @@ numbers and their sources are in [`../business.md`](../business.md).
 
 | Time | What to show | What to say |
 |---|---|---|
-| 0:00–1:30 | Slides 1–2 (title, problem) | A lessor's capital is locked until the last installment. Small lessors cannot securitise. In Argentina, inflation makes fixed leases lose value, so lessors index by hand. |
+| 0:00–1:30 | Slides 1–2 (title, problem) | A lessor's capital is locked until the last installment. Small lessors cannot securitise. In Argentina, inflation makes fixed leases lose value, and any adjustment is done by hand. |
 | 1:30–3:00 | Slides 3–4 (solution, how it works) | One lease is one UTxO. Originate, collect, trade, exit. The lessor position is a native token. The index comes from contracts-library Settings. |
 | 3:00–4:00 | App start screen | The live numbers come from preprod through the MCP server. The simulator is the same IRR function as the investor view. |
 | 4:00–7:00 | App, demo mode: originate a lease, pay, let it go late, declare default, cure, purchase | Point at the transaction anatomy before each signature. Show that default is refused before the grace and that a payment cures it. |

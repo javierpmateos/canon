@@ -17,7 +17,7 @@ javierpmateos.github.io/canon · github.com/javierpmateos/canon
 - An SME that needs a tractor or a truck leases it. The lessor's money stays locked until the last installment.
 - Big lessors securitise their receivables; small ones cannot. One US equipment lessor issued **US$ 735 M** of notes backed by its leases and loans in December 2026 [S15].
 - Latin American SMEs face a **US$ 1.8 trillion** finance gap, 35% of regional GDP [S4].
-- In Argentina inflation runs **33% a year** [S16]: lessors index to UVA by hand, off chain, opaque to any buyer.
+- In Argentina inflation runs **33% a year** [S16]: indexed credit uses UVA, and every adjustment is done by hand, off chain, opaque to any buyer.
 
 Sources: see the last slide.
 

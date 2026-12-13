@@ -26,8 +26,10 @@ is labelled as one. Nothing here is legal or financial advice.
   September 2026, up from US$ 802 million in June, and SMEs held 49.2% of it,
   the largest segment [S2]. Inflation was 2.2% in October 2026 and 33.1% over
   twelve months [S16], so a fixed-peso lease loses real value every month.
-  Argentine lessors already index to UVA or CER. Doing that by hand, off chain,
-  for each installment is error-prone and opaque to a buyer of the receivable.
+  Indexed credit already exists there, mainly bank loans in UVA under the
+  exceptions to the indexation ban (Ley 23.928). Doing any adjustment by hand,
+  off chain, for each installment is error-prone and opaque to a buyer of the
+  receivable.
 - **Credit is moving on chain, but not leases.** Real-world assets on public
   chains reached US$ 41.07 billion of distributed value (and US$ 446.27
   billion represented) by 13 December 2026 [S5]; tokenized credit alone is
@@ -161,9 +163,9 @@ Reading the table:
 
 ## 6. Go-to-market
 
-1. **Argentina first, with indexed leases as the wedge.** Argentine lessors
-   already price in UVA or CER, inflation stays high enough to matter (33.1%
-   year on year in October 2026 [S16]), and the law already lets a lessor sell
+1. **Argentina first, with indexed leases as the wedge.** Indexed credit in
+   Argentina already uses UVA (for leases, subject to legal review),
+   inflation stays high enough to matter (33.1% year on year in October 2026 [S16]), and the law already lets a lessor sell
    its receivables: "the lessor may always assign present or future credits
    for canon or for the price of the purchase option", including for
    securitisation (Ley 25.248, art. 19 [S7]; Civil and Commercial Code,
@@ -194,10 +196,13 @@ Reading the table:
   opposable to third parties (Ley 25.248, art. 8 [S7]: in the registry of the
   goods, or the Registro de Créditos Prendarios for non-registrable movables) and delivery of the asset
   stay off chain.
-- **Indexation is contractual.** The amount and periodicity of each canon are
-  set by agreement (Ley 25.248, art. 3 [S7]; CCyC art. 1229 [S8]); Canon
-  computes indexed amounts on chain from the published index, rounded up to
-  the lovelace.
+- **Indexation needs legal review.** The amount and periodicity of each canon
+  are set by agreement (Ley 25.248, art. 3 [S7]; CCyC art. 1229 [S8]), but
+  Ley 23.928 (arts. 7 and 10) still restricts indexing prices, with sector
+  exceptions such as UVA credit. Whether a given lease may be indexed, and to
+  which index, is for counsel; a lease can also use a fixed schedule (an index
+  that never moves). When it is indexed, Canon computes the amounts on chain
+  from the published index, rounded up to the lovelace.
 - **Assignment of receivables is allowed by law** (art. 19 / art. 1247 above).
   The formalities of the assignment and any notice to the lessee are for
   counsel and should be part of the signed agreement whose hash is on chain.

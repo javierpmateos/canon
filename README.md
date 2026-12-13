@@ -32,7 +32,7 @@ its market, a fee the `market` validator enforces on chain (`fee_bps = 100`
 to a treasury). An origination fee, a hosted service for leasing companies,
 the index feed and premium analytics for agents are on the roadmap, not in
 the code. Argentina comes first: its leasing portfolio was US$ 927 million in
-September 2026, 49.2% of it with SMEs, and its lessors already index to UVA.
+September 2026, 49.2% of it with SMEs, and indexed credit there already uses UVA.
 Sources, assumptions and a scenario table in
 [`docs/business.md`](docs/business.md); the pitch deck is
 [`docs/pitch/canon-pitch.pdf`](docs/pitch/canon-pitch.pdf).

@@ -206,7 +206,7 @@ export function Trust() {
 /** Frequent questions. */
 export function Faq() {
   useLang();
-  const qs = ["q1", "q2", "q3", "q4", "q5"] as const;
+  const qs = ["q1", "q2", "q3", "q6", "q4", "q5"] as const;
   return (
     <section className="faq" aria-labelledby="faq-title">
       <h3 id="faq-title">{t("faq.title")}</h3>
