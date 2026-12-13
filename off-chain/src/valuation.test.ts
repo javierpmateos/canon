@@ -137,3 +137,14 @@ describe("quotePosition", () => {
     expect(quotePosition(lease(11), 1n, 400 * DAY).irr).toBeNull();
   });
 });
+
+describe("a lease with amounts no float can hold", () => {
+  // Origination only asks for positive amounts: whoever originates a lease
+  // (lessor and lessee may be one person) can make it absurdly large, then list it.
+  it("gives no present values rather than Infinity (which no amount can show)", () => {
+    const q = quotePosition(lease(0, terms({ installment: 10n ** 400n })), 1_000_000n, 0);
+    expect(q.total).toBe(12n * 10n ** 400n + 50_000_000n);
+    expect(q.irr).toBeNull();
+    expect(q.presentValues.every((v) => Number.isFinite(v.value))).toBe(true);
+  });
+});

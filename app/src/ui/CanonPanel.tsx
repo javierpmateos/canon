@@ -17,7 +17,7 @@ import { type Listing, listingRef } from "../contract/market";
 import { readBuys } from "./Market";
 import { Glyph } from "./Glyph";
 import type { ThemeId } from "../themes";
-import { getLang, type Key, t, useLang } from "../i18n";
+import { getLang, type Key, t, tn, useLang } from "../i18n";
 
 type RunTx = (
   title: string,
@@ -90,7 +90,7 @@ function Investor({ lease, index, now, price, setPrice }: {
     <details className="investor">
       <summary>{t("inv.title")}</summary>
       <small>
-        {t("inv.flows", { n: left, total: money(total, d.terms), when: when(last, now) })}
+        {tn("inv.flows", left, { total: money(total, d.terms), when: when(last, now) })}
         {d.terms.indexed && ` ${t("inv.atToday")}`}
       </small>
       {d.terms.period < DAY_MS ? (

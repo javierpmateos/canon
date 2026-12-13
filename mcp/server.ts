@@ -71,14 +71,24 @@ const EXPLORER = "https://preprod.cardanoscan.io";
 /** The app's market view: `${MARKET_LINK_BASE}<txHash>-<outputIndex>` opens one listing, where the human buys it with their own wallet. */
 export const MARKET_LINK_BASE = "https://javierpmateos.github.io/canon/#market/";
 export const buyLink = (txHash: string, outputIndex: number) => `${MARKET_LINK_BASE}${txHash}-${outputIndex}`;
-const ada = (lovelace: bigint) => (Number(lovelace) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
+/** Lovelace as ada, exactly (bigint arithmetic: a datum's amounts are unbounded). */
+const ada = (lovelace: bigint) => {
+  const neg = lovelace < 0n;
+  const x = neg ? -lovelace : lovelace;
+  const frac = (x % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return `${neg ? "-" : ""}${x / 1_000_000n}${frac ? `.${frac}` : ""}`;
+};
 const isAda = (t: LeaseDatum["terms"]) => t.currency.policyId === "";
 /** An amount in the lease's own currency: ada, or a native token in its smallest unit (its decimals are not on chain). */
 const money = (amount: bigint, t: LeaseDatum["terms"]) =>
   isAda(t)
     ? { amount: ada(amount), unit: "ada" }
     : { amount: amount.toString(), unit: `${t.currency.policyId}.${t.currency.assetName}`, note: "smallest unit of that token" };
-const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+/** A time as ISO 8601; null when absent or outside what a Date can hold (a lease's
+ * times come from a datum its originator chose, e.g. a first due date in 10^17 ms). */
+const iso = (ms: number | null) => (ms === null || !Number.isFinite(ms) || Math.abs(ms) > 8.64e15 ? null : new Date(ms).toISOString());
+/** A present value (a float) in the lease's currency; null when it is not finite. */
+const pvIn = (v: number, c: Currency) => (Number.isFinite(v) ? amountIn(BigInt(Math.round(v)), c) : null);
 
 export class CanonReader {
   private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
@@ -321,7 +331,7 @@ const refOf = (l: MarketListing) => `${l.txHash}#${l.outputIndex}`;
 function discountTo(p: Priced, rate: number, now: number): { pv: number; discount: number } | null {
   if (!p.comparable || p.quote.flows.length === 0) return null;
   const pv = presentValue(p.quote.flows, rate, now);
-  return pv > 0 ? { pv, discount: (pv - Number(p.l.datum.price)) / pv } : null;
+  return pv > 0 && Number.isFinite(pv) ? { pv, discount: (pv - Number(p.l.datum.price)) / pv } : null;
 }
 
 function listingSummary(p: Priced, s: MarketState) {
@@ -362,7 +372,7 @@ function listingSummary(p: Priced, s: MarketState) {
         }
       : {}),
     presentValues: p.comparable
-      ? quote.presentValues.map((v) => ({ rate: pct(v.rate), value: amountIn(BigInt(Math.round(v.value)), t.currency) }))
+      ? quote.presentValues.map((v) => ({ rate: pct(v.rate), value: pvIn(v.value, t.currency) }))
       : [],
     risks: p.risks,
     buyLink: buyLink(l.txHash, l.outputIndex),
@@ -718,7 +728,7 @@ export function makeServer(reader: CanonReader): McpServer {
             remainingTotal: amountIn(p.quote.total, t.currency),
             contractualIrr: pct(p.irr),
             irr: p.irr,
-            presentValueAtRate: disc ? amountIn(BigInt(Math.round(disc.pv)), t.currency) : null,
+            presentValueAtRate: disc ? pvIn(disc.pv, t.currency) : null,
             discountToPv: disc ? pct(disc.discount) : null,
             risks: p.risks,
             buyLink: buyLink(p.l.txHash, p.l.outputIndex),
@@ -840,6 +850,8 @@ const BROWSER_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta
 <p>Try the app itself, nothing to install: <a href="https://javierpmateos.github.io/canon/">javierpmateos.github.io/canon</a> · Code: <a href="https://github.com/javierpmateos/canon">github.com/javierpmateos/canon</a></p>
 </html>`;
 
+/** The largest /mcp request body, in bytes. */
+const MCP_MAX_BODY = 64 * 1024;
 /** Requests per client address per minute, so one client cannot exhaust the provider's quota. */
 const RATE_PER_MIN = 60;
 const hits = new Map<string, { from: number; n: number }>();
@@ -877,14 +889,14 @@ let chainTotal = { from: 0, n: 0 };
 function chainAllowed(ip: string): boolean {
   const now = Date.now();
   if (now - chainTotal.from > 60_000) chainTotal = { from: now, n: 0 };
-  if (++chainTotal.n > CHAIN_TOTAL) return false;
+  // The client's own limit first: requests it is refused do not count against
+  // everyone's budget, so one client cannot lock all the others out.
   const h = chainHits.get(ip);
   if (!h || now - h.from > 60_000) {
     if (chainHits.size > 10_000) chainHits.clear();
     chainHits.set(ip, { from: now, n: 1 });
-    return true;
-  }
-  return ++h.n <= CHAIN_PER_IP;
+  } else if (++h.n > CHAIN_PER_IP) return false;
+  return ++chainTotal.n <= CHAIN_TOTAL;
 }
 /** The tip and the protocol parameters are what every session asks for most: keep them briefly. */
 const CHAIN_CACHE_MS: Record<string, number> = { "/blocks/latest": 2_000, "/epochs/latest/parameters": 60_000 };
@@ -923,7 +935,14 @@ async function relayChain(
     const rule = CHAIN_POST[sub]!;
     if (!(req.headers["content-type"] ?? "").toLowerCase().startsWith(rule.type)) return send(415, "application/json", '{"error":"content type"}');
     if (Number(req.headers["content-length"] ?? 0) > rule.max) return send(413, "application/json", '{"error":"too large"}');
-    const body = await readBody(req, rule.max);
+    let body: Buffer | null;
+    try {
+      body = await readBody(req, rule.max);
+    } catch {
+      // The client went away mid-body (aborted upload): nothing to answer, and
+      // the rejection must not escape the request handler (it would end the process).
+      return void res.destroy();
+    }
     if (!body) return send(413, "application/json", '{"error":"too large"}');
     init = { method: "POST", headers: { ...upstream.headers, "content-type": rule.type }, body };
   } else {
@@ -963,7 +982,7 @@ export function startHttp(reader: CanonReader, port: number, host = process.env.
       }
       const url = req.url ?? "/";
       const q = url.indexOf("?");
-      return void (await relayChain(req, res, upstream, path.slice("/chain".length), q < 0 ? "" : url.slice(q)));
+      return void (await relayChain(req, res, upstream, path.slice("/chain".length), q < 0 ? "" : url.slice(q)).catch(() => res.destroy()));
     }
     if (path !== "/mcp") return void res.writeHead(404).end();
     if (!allowed(ip)) {
@@ -981,14 +1000,15 @@ export function startHttp(reader: CanonReader, port: number, host = process.env.
       res.writeHead(405, { allow: "POST" });
       return void res.end();
     }
-    // Tool calls are small: refuse large bodies before parsing them.
-    if (Number(req.headers["content-length"] ?? 0) > 64 * 1024) {
+    // Tool calls are small: refuse large bodies before parsing them (a chunked
+    // body has no Content-Length: the transport enforces the same bound).
+    if (Number(req.headers["content-length"] ?? 0) > MCP_MAX_BODY) {
       res.writeHead(413);
       return void res.end();
     }
     // Stateless: a fresh server and transport per request.
     const server = makeServer(reader);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: MCP_MAX_BODY });
     res.on("close", () => {
       void transport.close();
       void server.close();

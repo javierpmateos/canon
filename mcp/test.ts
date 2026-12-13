@@ -402,6 +402,10 @@ async function exerciseMarket(call: Call, yieldIrrAt65: string) {
   assert.equal((await fetch(`${base}/mcp`, { headers: { accept: "text/event-stream" } })).status, 405, "an MCP client's GET still gets 405");
   const big = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) });
   assert.equal(big.status, 413, "large bodies are refused");
+  // The same body sent chunked (no Content-Length) is refused too.
+  const chunks = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode("x".repeat(70_000))), c.close()) });
+  const chunked = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: chunks, duplex: "half" } as RequestInit);
+  assert.equal(chunked.status, 413, "large chunked bodies are refused");
   let limited = 0;
   for (let i = 0; i < 70; i++) if ((await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status === 429) limited++;
   assert.ok(limited > 0, "one client is rate limited");
@@ -448,10 +452,64 @@ async function exerciseMarket(call: Call, yieldIrrAt65: string) {
   assert.equal(await refused("/tx/submit", { method: "POST", headers: { "content-type": "application/cbor" }, body: new Uint8Array(40_000) }), 413, "transactions are at most 16 KB");
   assert.equal(seen.length, n, "nothing refused reaches the provider");
 
+  // A client that aborts a submission mid-body must not take the server down.
+  {
+    const { connect } = await import("node:net");
+    const port = (http.address() as AddressInfo).port;
+    await new Promise<void>((done) => {
+      const s = connect(port, "127.0.0.1", () => {
+        s.write("POST /chain/tx/submit HTTP/1.1\r\nHost: x\r\nContent-Type: application/cbor\r\nContent-Length: 1000\r\n\r\nabc");
+        setTimeout(() => (s.destroy(), done()), 100);
+      });
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await fetch(`${base}/txs/after-abort`)).status, 200, "the relay still answers after an aborted upload");
+  }
+
   let limited = 0;
   for (let i = 0; i < 620; i++) if ((await fetch(`${base}/txs/aa${i}`)).status === 429) limited++;
   assert.ok(limited > 0, "one client is rate limited");
+  // One client hammering past its own limit must not use up everyone's budget.
+  const from = (ip: string) => ({ headers: { "x-forwarded-for": ip } });
+  for (let i = 0; i < 6100; i += 100) await Promise.all(Array.from({ length: 100 }, (_, j) => fetch(`${base}/txs/flood${i + j}`, from("203.0.113.9"))));
+  assert.equal((await fetch(`${base}/txs/other`, from("198.51.100.7"))).status, 200, "another client is still served");
   http.close();
   fake.close();
+}
+// Hostile leases: anyone may originate a lease with sane but absurd terms (a
+// first due date past what a Date holds, an installment no float can hold) and
+// list it (here, three installments plus a 2-ada purchase price). The tools must still answer for every other lease and listing.
+{
+  const odd = (n: number, t: Partial<LeaseDatum["terms"]>): LeaseDatum => ({ ...lease(0, null, n), terms: { ...lease(0, null, n).terms, indexed: false, ...t } });
+  const farFuture = odd(40, { firstDue: 10 ** 17 });
+  const huge = odd(41, { installment: 10n ** 400n });
+  const hostile: Fetcher = {
+    async fetchAddressUTxOs(address) {
+      if (address === market.scriptAddress) return [listingUtxo(40, listingOf(farFuture, 10_000_000n)), listingUtxo(41, listingOf(huge, 10_000_000n)), listingUtxo(2, L.fresh)];
+      if (address === dep.canon.scriptAddress) return [utxo(40, farFuture), utxo(41, huge), utxo(2, fresh)];
+      return fake.fetchAddressUTxOs(address);
+    },
+    get: fake.get,
+  };
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await makeServer(new CanonReader(hostile, dep)).connect(a);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(b);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args });
+    const text = (r.content as { text: string }[])[0]!.text;
+    assert.ok(!r.isError, `${name} answers despite a hostile lease: ${text.slice(0, 200)}`);
+    return JSON.parse(text);
+  };
+  assert.equal((await call("canon_leases")).leases.length, 3);
+  assert.equal((await call("canon_lease", { lease_id: farFuture.leaseId })).nextDue, null, "a date out of range is shown as unknown");
+  assert.equal((await call("canon_market")).listings.length, 3);
+  const screened = await call("canon_screen", { exclude_risks: [], sort: "discount" });
+  assert.equal(screened.matched, 3);
+  for (const n of [40, 41]) await call("canon_market_listing", { tx_hash: LISTING_TX(n), output_index: n % 3 });
+  const h = (await call("canon_market_listing", { tx_hash: LISTING_TX(41), output_index: 41 % 3 })).remainingFlows.total.ada;
+  assert.equal(h, (10n ** 394n * 3n + 2n).toString(), "amounts beyond a float are shown exactly");
+  await client.close();
+  console.log("✓ hostile leases: every tool still answers");
 }
 console.log("✓ all MCP tests passed");

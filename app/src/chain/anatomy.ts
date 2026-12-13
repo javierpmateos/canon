@@ -5,7 +5,7 @@
 import type { IFetcher, UTxO } from "@meshsdk/common";
 import { Address, CredentialType, deserializeTx, resolveTxHash } from "@meshsdk/core-cst";
 import { ada, hexToUtf8 } from "./format";
-import { t } from "../i18n";
+import { t, tn } from "../i18n";
 
 export type TokenAmount = { policy: string; name: string; label: string; qty: bigint };
 
@@ -163,7 +163,7 @@ export async function decodeTx(txHex: string, fetcher?: IFetcher, known: UTxO[] 
 export function explain(a: Anatomy, me?: string): string[] {
   const lines: string[] = [];
   for (const m of a.mint) {
-    lines.push(t(m.qty > 0n ? "ex.mint" : "ex.burn", { n: m.qty > 0n ? m.qty : -m.qty, label: m.label }));
+    lines.push(tn(m.qty > 0n ? "ex.mint" : "ex.burn", m.qty > 0n ? m.qty : -m.qty, { label: m.label }));
   }
   // A script UTxO spent and recreated at the same address is a state update
   // (the contract continues), not funds being released.
@@ -190,12 +190,12 @@ export function explain(a: Anatomy, me?: string): string[] {
     lines.push(
       t("ex.lock", {
         ada: ada(o.lovelace),
-        tok: o.tokens.length ? t("ex.lockTok", { n: o.tokens.length }) : "",
+        tok: o.tokens.length ? tn("ex.lockTok", o.tokens.length) : "",
         datum: o.datum ? t("ex.lockDatum") : "",
       }),
     );
   });
-  if (a.scripts.length) lines.push(t("ex.runs", { n: a.scripts.length }));
+  if (a.scripts.length) lines.push(tn("ex.runs", a.scripts.length));
   if (me) {
     const back = a.outputs.filter((o) => o.address === me).reduce((s, o) => s + o.lovelace, 0n);
     if (back > 0n) lines.push(t("ex.back", { ada: ada(back) }));

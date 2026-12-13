@@ -17,7 +17,7 @@ import { keyHashOf } from "../contract/canon";
 import { type Listing, listingRef, type MarketApi, type Quote, quoteFor, saleSplit, sameCurrency } from "../contract/market";
 import { Glyph } from "./Glyph";
 import type { ThemeId } from "../themes";
-import { type Key, LOCALE, t, useLang } from "../i18n";
+import { type Key, LOCALE, t, tn, useLang } from "../i18n";
 
 export type RunTx = (
   title: string,
@@ -154,7 +154,7 @@ export function MarketPanel(p: Props) {
                 <div className="mk-sell-body">
                   <b>{d.legal.assetReference}</b>
                   <small className="muted">
-                    {t("mk.left", { left: d.terms.installments - d.paid, n: d.terms.installments })} ·{" "}
+                    {tn("mk.left", d.terms.installments - d.paid, { left: d.terms.installments - d.paid, n: d.terms.installments })} ·{" "}
                     {t("mk.total", { total: money(base.total, d.terms.currency) })}
                   </small>
                   {!isAda ? (
@@ -264,7 +264,7 @@ export function MarketPanel(p: Props) {
               {lease ? (
                 <>
                   {lease.datum.legal.jurisdiction} · {lease.datum.terms.indexed ? t("l.indexed", { base: lease.datum.originIndex.toString() }) : t("l.fixed")} ·{" "}
-                  {t("mk.left", { left: lease.datum.terms.installments - lease.datum.paid, n: lease.datum.terms.installments })} ·{" "}
+                  {tn("mk.left", lease.datum.terms.installments - lease.datum.paid, { left: lease.datum.terms.installments - lease.datum.paid, n: lease.datum.terms.installments })} ·{" "}
                   {lease.datum.terms.currency.policyId === "" ? "ada" : short(lease.datum.terms.currency.policyId, 6, 4)}
                 </>
               ) : (

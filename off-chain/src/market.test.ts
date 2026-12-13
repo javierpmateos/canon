@@ -334,6 +334,15 @@ describe("MarketContract transactions (parts handed to the builder)", () => {
     await expect(market.buy(listing, { now: 0, payout: "addr_test1gz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer5pnz75xxcrdw5vky" })).rejects.toThrow(/payable/);
   });
 
+  it("builds a buy from the datum on chain, not from the listing object it is handed", async () => {
+    payerAddress = BUYER;
+    // A stale or tampered `datum` beside the real UTxO (the chain says 100 ada to SELLER).
+    const parts = (await market.buy({ utxo: listing.utxo, datum: datum({ price: 1_000_000_000n }) }, { now: 0 })) as unknown as Part[];
+    const seller = parts.find((p) => p.label === "seller: price net of fee")!;
+    expect(seller.output).toMatchObject({ address: SELLER, amount: { coin: "100500000" } });
+    expect(BigInt(parts.find((p) => p.label === "treasury: fee")!.output!.amount.coin!)).toBeLessThan(10_000_000n); // 1 ada (raised to min-ada), not 1% of the tampered price
+  });
+
   it("cancels: Cancel on the listing, the seller's key required, the token back to the seller", async () => {
     payerAddress = SELLER;
     const parts = (await market.cancel(listing)) as unknown as Part[];

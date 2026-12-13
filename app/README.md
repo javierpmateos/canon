@@ -66,7 +66,7 @@ security/vesting-fuzz.ts   fuzz diferencial y con estado contra el validador rea
 - **Caché de UTxOs de MeshWallet.** La wallet comparte un `CachedFetcher` con un TTL de unos 10 segundos. `session.invalidate()` lo limpia después de enviar y de confirmar.
 - **Paquetes duplicados.** El off-chain trae su propio `node_modules`. `vite.config.ts` hace `dedupe` de `@meshsdk/*` y `@contracts-library/meshjs`, porque sin eso falla el build.
 - **CORS y API keys.** Yaci y Blockfrost/Demeter pasan por el proxy de `vite.config.ts`.
-- **Cancel del vesting.** El validador exige `validFrom > recoveryTime` y la librería acepta `>=`; el adaptador usa `recoveryTime + 1`. Es el hallazgo F4 de `SECURITY.md`.
+- **Cancel del vesting.** El validador exige `validFrom > recoveryTime` y la librería acepta `>=`; el adaptador usa `recoveryTime + 1`. Es el hallazgo T-F4 de `SECURITY.md`.
 
 ## Limitaciones
 

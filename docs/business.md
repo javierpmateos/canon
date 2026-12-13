@@ -5,7 +5,7 @@ trade, exit.**
 
 This page explains who Canon is for, how it makes money, what is already
 enforced by the code and what is a plan. Every market figure has a source
-(listed at the end as [S1]–[S18]). Every projection is an **assumption** and
+(listed at the end as [S1]–[S19]). Every projection is an **assumption** and
 is labelled as one. Nothing here is legal or financial advice.
 
 ## 1. The problem
@@ -16,8 +16,8 @@ is labelled as one. Nothing here is legal or financial advice.
   volume [S1]. Latin America is a small part of it. A lessor's money stays
   locked in each contract until the last installment. Banks and large lessors
   get liquidity through securitisation: in December 2026 a single US equipment
-  lessor issued US$ 735.3 million of AAA notes backed by its leases and loans
-  [S15]. A small lessor in Argentina has no such option.
+  lessor issued US$ 735.3 million of notes, rated up to AAA, backed by its
+  leases and loans [S15]. A small lessor in Argentina has no such option.
 - **SMEs are short of credit.** MSMEs in developing economies face a
   US$ 4 trillion finance gap [S3]. In Latin America and the Caribbean the gap
   is US$ 1.8 trillion, about 35% of the region's GDP [S4].
@@ -75,7 +75,7 @@ parameters at deployment: the Canon policy, a `treasury` address and
 `fee_bps`. A **Buy** is accepted only if an output to the treasury carries at
 least `fee = price × fee_bps / 10000` (rounded down), tagged with the
 listing's own reference so that one output cannot pay for two listings. The
-planned deployment uses `fee_bps = 100`, that is **1% of the sale price**,
+preprod deployment uses `fee_bps = 100`, that is **1% of the sale price**,
 deducted from what the seller receives (the seller gets `price − fee`).
 
 This fee is **enforced on chain**: a buyer cannot skip it, and nobody needs to
@@ -84,7 +84,8 @@ trust an operator to collect it.
 Example (the illustrative tractor lease of the app's investor simulator: 24
 monthly installments of US$ 1,950 left plus a US$ 6,000 purchase option, so
 US$ 52,800 of remaining flows): a buyer pays US$ 42,000 for the lessor token,
-a contractual IRR of about 23% a year if every installment is paid on time.
+a contractual IRR of about 23% a year (22.9% effective annual, 1.73% a
+month, compounded) if every installment is paid on time.
 The treasury receives US$ 420 and the seller US$ 41,580.
 
 Comparable credit protocols also charge small, recurring percentages:
@@ -129,7 +130,7 @@ N  leasing companies on a paid plan; m = US$ 500 a month (assumption, roadmap)
 | Input | Conservative | Base | Upside |
 |---|---|---|---|
 | V, originated face value | US$ 2 M | US$ 10 M | US$ 50 M |
-| V as % of the Argentine leasing portfolio (US$ 927 M [S2]), for scale only | 0.2% | 1.1% | 5.4% |
+| V as % of the Argentine leasing portfolio (US$ 927 M [S2], a stock; V is a yearly flow), for scale only | 0.2% | 1.1% | 5.4% |
 | s, share sold on the market | 20% | 40% | 60% |
 | p, price / face | 0.90 | 0.90 | 0.90 |
 | N, paying leasing companies | 3 | 10 | 25 |
@@ -140,6 +141,9 @@ N  leasing companies on a paid plan; m = US$ 500 a month (assumption, roadmap)
 
 Reading the table:
 
+- p = 0.90 is a round assumption. The tractor example in 4.1 sells at
+  42,000 / 52,800 ≈ 0.80 of its remaining flows, which would cut the market
+  fee by about 12%.
 - The **market fee alone** is small at low volume. It grows with the number of
   times a position changes hands (a position sold twice pays twice); the table
   counts one sale only.
@@ -168,7 +172,8 @@ Reading the table:
    liquidity. SMEs already hold 49.2% of the Argentine portfolio [S2].
 2. **Investors through a regulated wrapper.** Argentina's CNV opened a
    tokenization regime for securities in 2025 (RG 1060 for consultation,
-   RG 1069/2025 in force as a one-year regulatory sandbox), which admits
+   RG 1069/2025 in force as a one-year regulatory sandbox, extended to
+   31 December 2027 and widened by RG 1150/2026 [S19]), which admits
    tokenized debt or participation certificates of public-offering financial
    trusts whose assets are mainly real-world assets, held through registered
    providers (PSAV) [S9][S10]. A trust holding lessor tokens is a natural fit
@@ -185,8 +190,9 @@ Reading the table:
 - **The contract is off chain; the hash is on chain.** Each lease can carry
   the SHA-256 of the signed agreement in its datum, computed in the browser
   (the file is never uploaded). Canon enforces the payment rules; the courts
-  enforce the agreement. Registration of the contract where the law requires
-  it (Ley 25.248, art. 8, for registrable goods [S7]) and delivery of the asset
+  enforce the agreement. Registration of the contract, which makes it
+  opposable to third parties (Ley 25.248, art. 8 [S7]: in the registry of the
+  goods, or the Registro de Créditos Prendarios for non-registrable movables) and delivery of the asset
   stay off chain.
 - **Indexation is contractual.** The amount and periodicity of each canon are
   set by agreement (Ley 25.248, art. 3 [S7]; CCyC art. 1229 [S8]); Canon
@@ -206,7 +212,7 @@ Reading the table:
 
 | Risk | Mitigation |
 |---|---|
-| Smart-contract bug | 317 validator tests (214 Canon, 103 Market; over 100 attacks), 270 mutants with only 4 equivalent survivors, differential fuzzing of the lifecycle and the market against independent models, five independent reviews with findings R1–R7 and M1–M5 all fixed and tested ([`SECURITY.md`](../SECURITY.md)); external audit before mainnet |
+| Smart-contract bug | 317 validator tests (214 Canon, 103 Market; over 100 attacks), 270 mutants with only 4 equivalent survivors, differential fuzzing of the lifecycle and the market against independent models, five independent reviews by AI agents (not an external audit), with findings R1–R7 and M1–M5 fixed and tested, M6–M7 accepted ([`SECURITY.md`](../SECURITY.md)); external audit before mainnet |
 | Wrong or late index | Fail-safe rules on chain (payments keep working, defaults wait, recovery grace, no zero index); roadmap: oracle feed, multisig publisher, cap per change |
 | Lessee credit risk | The investor view shows arrears; the market shows only live leases; risk flags in the MCP; pricing is the buyer's choice. Canon does not guarantee payment |
 | Asset not returned | The deposit secures the return; `Expire` lets the lessor keep it after the option deadline; physical recovery is a legal process off chain |
@@ -268,3 +274,4 @@ What a Cardano Foundation ship-to-mainnet grant would fund, in order
 - [S16] Canal 26, INDEC CPI for October 2026: 2.2% monthly, 33.1% year on year (6 December 2026). https://www.canal26.com/economia/2026/12/06/tras-el-22-de-octubre-el-indec-se-prepara-para-difundir-la-inflacion-de-noviembre-que-estiman-los-analistas/
 - [S17] Live Bitcoin News, "Cardano enters regulated RWA market with Archax integration" (March 2026). https://www.livebitcoinnews.com/cardano-enters-regulated-rwa-market-with-archax-integration
 - [S18] Cardano Foundation, Toto Finance case study. https://cardanofoundation.org/case-studies/toto-finance
+- [S19] CNV RG 1150/2026 (June 2026): tokenization sandbox extended to 31 December 2027 and opened to more instruments. https://www.argentina.gob.ar/normativa/nacional/norma-426586/texto ; summary: El Observador, "La CNV amplió el régimen de tokenización" (12 June 2026). https://www.elobservador.com/argentina/economia/la-cnv-amplio-el-regimen-tokenizacion-y-completo-el-bing-bang-regulatorio-n6047207

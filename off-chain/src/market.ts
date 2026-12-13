@@ -311,7 +311,9 @@ export class MarketContract {
     if (!isPayableAddress(payout)) throw new Error(`The payout ${payout} is not a payable address`);
     const { coinsPerUtxoSize } = (await this.builder.chain()).params;
     return this.builder.build(
-      [...this.buyParts(listing, lease, payer.changeAddress, payout, { ...p, coinsPerUtxoSize }), validity({ until: p.now + BUY_TTL_MS })],
+      // `checked`: the datum decoded from the UTxO itself, which the validator
+      // will judge, rather than whatever datum the caller passed beside it.
+      [...this.buyParts(checked, lease, payer.changeAddress, payout, { ...p, coinsPerUtxoSize }), validity({ until: p.now + BUY_TTL_MS })],
       { payer: this.input.wallet },
     );
   }

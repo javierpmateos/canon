@@ -118,7 +118,7 @@ expected datum.
 | `DeclareDefault` | lessor | No default yet; **now** > due date of the first unpaid installment + grace; index liveness (below). Records `default_declared_at = deadline`, so it cannot be back-dated. |
 | `Terminate` | lessor | Default declared; **now** > `default_declared_at + termination_delay`; index liveness; burns the state token. The lessor keeps the deposit. |
 | `SetPayout` | lessor | Changes `payout` only. |
-| `Expire` | lessor | `option_window` is `Some(w)`; all installments paid; **now** > due date of the last installment + `w`; burns the state token. The lessor keeps the deposit. Until then (and until the lessor acts) the lessee may still `Purchase` or `Return`. |
+| `Expire` | lessor | `option_window` is `Some(w)`; all installments paid; **now** > due date of the last installment + `w`; burns the state token. The lessor keeps the deposit. Until then (and until the lessor acts) the lessee may still `Purchase` or `Return`. No index rule applies, while an indexed `Purchase` needs a usable index (SECURITY.md, J1). |
 
 Burning lessor tokens (`Burn`) is always allowed: every quantity under the
 policy must be negative.
@@ -168,6 +168,12 @@ PR #2140), here enforced on chain from the Settings' last two observations.
 - The Settings admin publishes the index and its observation times; lessees
   trust it as they trust the rate itself. A wrong index harms one side.
   Replacing the admin is the contracts-library's concern.
+- While the index is unusable, an indexed lease cannot be purchased, but it
+  can still be returned, and closed with `Expire` once the option window has
+  passed (SECURITY.md, J1).
+- A continuing lease keeps its exact value while its datum may grow (a
+  declared default, `paid` past 23, a longer payout), so the lease value must
+  stay above the ledger minimum for the largest datum (SECURITY.md, J2).
 - Settings keep only two observations. A history the rule cannot see counts
   as not fresh (fail-closed): after launch, indexed leases cannot be defaulted
   until `G` has passed, unless the launch attests an earlier observation.

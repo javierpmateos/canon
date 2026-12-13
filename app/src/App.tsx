@@ -7,7 +7,7 @@ import type { Lease } from "@offchain/canon";
 import { canonApi, canonView, type CanonView } from "./contract/canon";
 import { type Listing, marketApi, marketParams } from "./contract/market";
 import { DESIGN_MODE, initialTheme, type ThemeId } from "./themes";
-import { t, useLang } from "./i18n";
+import { t, tn, useLang } from "./i18n";
 import { setAddressNames, TxPanel, type Flow } from "./ui/Anatomy";
 import { Glyph } from "./ui/Glyph";
 import { Connect, LangSwitch, SlotClock, ThemeSwitcher } from "./ui/Chrome";
@@ -331,7 +331,7 @@ export default function App() {
               <span className="bal-unit">₳</span>
             </div>
             <p className="muted small">
-              {t("utxo.count", { n: utxos.length })}
+              {tn("utxo.count", utxos.length)}
             </p>
             <ul className="utxos">
               {sorted.map((u) => {
@@ -343,7 +343,7 @@ export default function App() {
                     <Glyph hash={ref} theme={theme} size={34} title={ref} />
                     <span className="u-amt">{ada(lov)} ₳</span>
                     <span className="u-ref">{short(u.input.txHash, 6, 4)}#{u.input.outputIndex}</span>
-                    {tokens.length > 0 && <span className="u-tok">{t("utxo.token", { n: tokens.length })}</span>}
+                    {tokens.length > 0 && <span className="u-tok">{tn("utxo.token", tokens.length)}</span>}
                   </li>
                 );
               })}

@@ -138,7 +138,7 @@ The listing is not at the Canon script, so the token in it counts as the
 lessor's presence: the off-chain `buy` uses that to `SetPayout` the lease to
 the buyer in the same transaction, and the buyer collects the next
 installment. The fee is a deployment parameter: 100 bps (1%) on preprod.
-After the independent audit (M1–M5 in [`SECURITY.md`](SECURITY.md)) a Buy
+After the independent review by an AI agent (M1–M7 in [`SECURITY.md`](SECURITY.md)) a Buy
 also requires a fee rate between 0 and 100%, a price not in a Canon token,
 exactly one Canon token in the listing, and no burn of the lease's state token
 in the same transaction.
@@ -264,7 +264,7 @@ offline from this file):
 | Market address (listings) | [`addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc`](https://preprod.cardanoscan.io/address/addr_test1wrqghgjmr746qs7zefhx9whr209eda5ta282z6nvkceq3jc289akc) |
 | Treasury (1% of each sale) | [`addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr`](https://preprod.cardanoscan.io/address/addr_test1vz8wzuyrc784d3z2a3gsqyf2p6ff9qkrurxmg4jdcvk6x9c0385qr) |
 | First listing: the lessor position of the demo lease `5270b2bd…7ee3` at 5 ada | [`780837…728b`](https://preprod.cardanoscan.io/transaction/780837343745a26fd3a8b44529cc290c3269543e28054557dfcc2701a4d5728b) |
-| First sale: the buyer pays 4.95 ada to the seller (plus the ada locked with the token) and 0.05 ada to the treasury, takes the lessor token and becomes the lease's payout, in one transaction | [`2c65c66d…cb40`](https://preprod.cardanoscan.io/transaction/2c65c66d4ebc4c0a705ac5eaae146005d08d747c0ecb7870616503eaa1e5cb40) |
+| First sale: the buyer pays 4.95 ada to the seller (plus the ada locked with the token) and the 0.05 ada fee to the treasury, raised to the ledger's minimum of 1.06 ada for that output, and takes the lessor token, in one transaction. Seller, buyer and treasury are keys of the same test wallet, which already was the lease's payout, so this sale references the lease instead of spending it with `SetPayout` (the atomic `SetPayout` is exercised in `off-chain/src/market.offline.test.ts` and the market fuzzer) | [`2c65c66d…cb40`](https://preprod.cardanoscan.io/transaction/2c65c66d4ebc4c0a705ac5eaae146005d08d747c0ecb7870616503eaa1e5cb40) |
 
 A spending script needs no transaction to exist, so these values are computed,
 not deployed by a transaction. The first listing and sale above were made with
@@ -290,7 +290,7 @@ mode reads this file, so it opens on the deployed protocol.
   counts its 100 generated cases. The market's: 14 behaviour, 28 attacks,
   12 that run the market and Canon validators on the same transaction (the
   atomic purchase accepted; every way to get the lessor's authority without
-  paying refused), 12 properties, and 37 from an independent audit (M1–M7 in
+  paying refused), 12 properties, and 37 from an independent AI-agent review (M1–M7 in
   [`SECURITY.md`](SECURITY.md)). Mutation testing kills all 38 market mutants
   that compile, and a differential fuzzer ran 380 random market histories with
   2,992 tampered transactions, all rejected. Canon's tests: 34 cover the paths a real lease takes and the exact
@@ -307,8 +307,8 @@ mode reads this file, so it opens on the deployed protocol.
   closing). 9 spend two leases in one transaction: each payment counts for its
   own lease only, a lessor token authorises only its own lease, swapped datums
   and moved deposits are refused.
-- **Independent review.** A separate agent that had not written the code
-  audited the validator with the same fixtures. It found one serious hole:
+- **Independent review.** A separate AI agent that had not written the code
+  reviewed the validator with the same fixtures. It found one serious hole:
   the lessor could set a payout address no ledger output can carry, making
   every payment impossible, and then default the lessee. It also found a
   hardening issue and five checks no test guarded. A second review noted that

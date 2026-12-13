@@ -13,7 +13,7 @@ the hackathon. It is declared in the README.
 | Differential | Random lifecycles against the compiled validator; an independent model predicts each verdict and the resulting lease | `app/security/canon-lifecycle-fuzz.ts` |
 | Verification | Mutation testing: weaken each check in turn and expect a test to fail. | `security/mutate.py` |
 | Prepayment window | Each edge of the window, its interaction with paying late, and a late payment trying to look on time through a wide interval | `on-chain/validators/canon_prepay.test.ak` |
-| Independent review | A separate agent that had not written the code audited the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
+| Independent review | A separate AI agent that had not written the code reviewed the validator, proving each finding with a test | `on-chain/validators/canon_review.test.ak` |
 | Secondary market | The same phases for `market.ak`: attacks, properties, composition with Canon in one transaction, an independent audit, mutation testing and a differential fuzzer | `on-chain/validators/market*.test.ak`, `app/security/market-fuzz.ts` |
 | Integration | The full lifecycle on a Yaci devnet with two parties, the market on the devnet (list, buy with `SetPayout`, the next installment to the buyer, cancel), and in the browser against the compiled validators | `off-chain/src/canon.integration.test.ts`, `off-chain/src/market.integration.test.ts` |
 
@@ -95,7 +95,7 @@ Tests: `two_party_without_the_lessors_signature`,
 but the token goes elsewhere) was added when mutation testing showed that
 part of the rule unguarded.
 
-**R6. Another lease's lessor token locked inside a lease (follow-up to R2).**
+**R6. Another lease's lessor token locked inside a lease (third review, a follow-up to R2).**
 The R2 fix only refused a lease's *own* lessor token in its UTxO. An
 origination could still lock the lessor token of a different lease X inside a
 new lease Y. Lease Y is spendable by anyone through `Pay`, and the lessor check
@@ -189,7 +189,7 @@ Each one now has a test, and the mutant it let through is now killed.
   zero quantity in a transaction's mint field, so these accept the same
   transactions.
 
-**Second external review (off-chain and MCP).** A reviewer read the
+**Off-chain and MCP review (not counted among the five validator reviews).** A separate AI agent read the
 repository at the prepayment-window version. Checked against the code:
 - *Fixed:* the MCP labelled every amount as ada, but a lease may be paid in a
   native token. Amounts now carry their unit, and `canon_yield` refuses
@@ -249,13 +249,13 @@ who pays the full price or by the seller.
 
 | Check | Result |
 |---|---|
-| Market tests | 103, all pass: 14 behaviour, 28 attacks (`market_security`), 12 composition tests that run **both** validators on the same transaction (`market_canon`), 12 property-based, and the independent audit's 37 (`market_audit`) |
-| Independent audit | A separate agent that had not seen the code or its tests tried to break it: M1–M7 below. The test engineer, working in parallel, found M1 and M3 on its own |
+| Market tests | 103, all pass: 14 behaviour, 28 attacks (`market_security`), 12 composition tests that run **both** validators on the same transaction (`market_canon`), 12 property-based, and the independent review's 37 (`market_audit`) |
+| Independent review (AI agent, not an external audit) | A separate agent that had not seen the code or its tests tried to break it: M1–M7 below. The test engineer, working in parallel, found M1 and M3 on its own |
 | Mutation testing, `market.ak` + `market/logic.ak` | 66 mutants: 38 compile, **all 38 killed** (two first survived and got a test each). [`security/mutation-report-market.md`](security/mutation-report-market.md) |
 | Real validators, off-chain | `off-chain/src/market.offline.test.ts` builds list, buy (with `SetPayout`) and cancel with the off-chain code and evaluates both compiled validators in Mesh's local evaluator: the honest paths pass, an underpaid seller, a missing fee, an untagged payment, a hidden lease, one payment for two listings and a stranger's cancel are refused |
 | Differential fuzz (`app/security/market-fuzz.ts`, 380 runs over 7 seeds) | Several leases, six actors (lessee, lessor, three investors, a thief), random listings, re-listings, buys (with `SetPayout` or by reference, two at once), cancels, lessee payments and closings in between, against the compiled market and Canon validators. An independent model predicts every verdict. **No disagreement.** 2,992 tampered transactions (seller or fee short by one, untagged or mis-tagged payments, one output for two listings, a buy combined with Purchase/Return/Terminate/Expire, an extra Canon token, a Canon-token price, a stranger's cancel, a thief's `SetPayout` through a listing), all rejected by the market validator itself. After every step: token conservation, each lease's payout is its last buyer, the treasury holds exactly the fees, sellers get price − fee plus their locked ada, value conserved. It found one off-chain bug (a 100% fee on a token price built a zero-quantity output), fixed |
 
-**What the audit found (all with tests; M1–M5 fixed before deployment).**
+**What the review found (all with tests; M1–M5 fixed before deployment).**
 
 - **M1 (low).** With `pay_to` equal to the treasury, one output carrying
   `price − fee` passed both payment checks, so the fee was skipped. Now such a
@@ -300,6 +300,60 @@ found two more: a buy valid for 10 minutes reached past the devnet's time
 horizon, so the node could not translate its upper bound into a time (now 3
 minutes, inside any network's horizon); and the test still expected the
 seller to receive only the net price, before the locked ada was returned.
+
+## Pre-submission check (an AI agent, at `bc85fe9`)
+
+A last check before submission, by an AI agent and after the five reviews
+above (not an external audit), read `canon.ak`, `market.ak` and their libraries and
+tried to break them: double satisfaction across leases and listings, extra
+Canon tokens, datum and payout hijacking, minting and burning, validity
+intervals, Settings spoofing, treasury addresses with a stake part, buying a
+closed position, fee rounding. No theft or lock by an unprivileged party was
+found. The claimed fixes were checked by undoing each one in a scratch copy
+and running the suite: M1, M2, M3, R5, R6 (the Canon-script exclusion in the
+lessor check) and R7 each make their own tests fail. The committed
+`plutus.json` matches the sources, and applying the deployment parameters
+gives the deployed Canon policy (`3d87d97c…575b`) and market script
+(`c08ba25b…08cb`). Three edges and one deployment note are documented:
+
+- **J1. An index outage can cost the lessee the purchase option (design).**
+  On an indexed lease, `Purchase` reads the index and fails while it is
+  unusable (zero or negative, or a Settings datum that does not decode).
+  `Expire` reads no Settings, so the lessor can still close the lease once the
+  option window has passed. `Return` needs no index, so the deposit is never
+  trapped, but the right to buy the asset can be lost. A stale index does not
+  block `Purchase` (the last value is used), only an unusable one. This needs
+  a Settings fault (a trusted party) during the last part of the window. The
+  rule is not enforced on chain: the Settings operator must never publish an
+  unusable index (as for R3), lessees of indexed leases with an option window
+  should buy before the window ends, and an honest lessor's tools should not
+  offer `Expire` on an indexed lease while the index is unusable or within the
+  recovery grace after it. A later version could apply the liveness rules to
+  `Expire` on indexed leases.
+- **J2. The lease value must cover the largest datum it can reach (minor).**
+  A continuing lease output must carry exactly the input's value, so nobody
+  can add lovelace, but its datum grows. For the 219-byte test datum: 10
+  bytes when a default is declared, 1 byte when `paid` reaches 24 (1 more at
+  256), and 39 bytes when `SetPayout` moves from an enterprise to a base
+  address. The ledger's minimum (`coinsPerUTxOByte` per byte, 4310 lovelace
+  today) grows with it, so a lease originated with exactly the minimum for
+  its first datum could not take those steps: the lessor could never declare
+  a default, and the 24th installment could not be paid. Deposits well above
+  the minimum (the app's default is 50 ada) are not affected. Originations
+  should keep a margin of at least 0.5 ada over the minimum of the first
+  datum.
+- **J3. A currency under the Canon policy (accepted, like R7).** `Originate`
+  accepts a lease priced in a Canon token, for instance a lessor token, of
+  which one exists: at most one installment can ever be paid, and the lessor
+  may then default the lease. Any token without circulating supply has the
+  same effect and cannot be refused on chain; both parties sign the terms
+  (R5), so wallets and the app should show the currency in plain words.
+- **J4. The preprod Settings apply changes without a delay (documentation).**
+  `deployments/preprod.json` launches Settings with `applyDelay: 0`, so an
+  index or pause change takes effect as soon as its proposal's validity window
+  ends: the propose/apply step gives lessees no notice period on preprod. The
+  checklist's "Governance delays" holds only with a non-zero `applyDelay`,
+  which a mainnet launch should set.
 
 ## Accepted by design
 
@@ -438,8 +492,8 @@ Versions: cardano-init 0.6.1 `--contracts-library`, Aiken 1.1.24, contracts-libr
 | Mutation score, `giftcard.ak` | **100%** (28/28 mutants killed), including dropping `!settings.pause_protocol` |
 | Vesting attacks (11 tampered transactions) | All rejected **by the script**. An untampered control transaction built with the same code is accepted. |
 | Vesting invariants I1–I5 | Held for every seed tried (20261210, 1, 2), with claim times that include millisecond noise |
-| Differential, claims (A1) | 40/40 accepted on-chain. Against 0.1.0 the same test scored **0/40** (F3). |
-| Differential, cancel boundary (A2) | **One disagreement** (F4) |
+| Differential, claims (A1) | 40/40 accepted on-chain. Against 0.1.0 the same test scored **0/40** (T-F3). |
+| Differential, cancel boundary (A2) | **One disagreement** (T-F4) |
 
 **T-F1. Gift card: burning does not require redeeming (design; permanent loss).**
 The `gift_card` policy accepts `Burn` in a transaction that does not spend the gift UTxO. Burning does not read the Settings, so it is accepted even while the protocol is paused. The policy is one-shot, so the token can never be minted again, and `redeem` requires burning it. If the token is burned some other way (a wallet's "burn" button, a script), the gift stays locked forever.

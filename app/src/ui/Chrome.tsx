@@ -39,6 +39,14 @@ export function Connect({
     const t = setTimeout(() => setWallets(installedWallets()), 350);
     return () => clearTimeout(t);
   }, []);
+  useEffect(() => {
+    if (!video) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setVideo(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [video]);
 
   return (
     <section className="connect">

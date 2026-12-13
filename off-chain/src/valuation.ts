@@ -85,6 +85,9 @@ export function quotePosition(lease: Lease, price: bigint, now: number, config?:
   if (flows === null) risks.push("too-long");
   const fs = flows ?? [];
   if (fs.length > 0 && Math.max(...fs.map((f) => f.at)) - now <= NEAR_TERM_MS) risks.push("near-term");
+  // A datum's amounts are unbounded: past what a float holds, a present value
+  // is Infinity, which no amount can show. Give none then.
+  const presentValues = fs.length === 0 ? [] : QUOTE_RATES.map((rate) => ({ rate, value: presentValue(fs, rate, now) }));
   return {
     leaseId: d.leaseId,
     price,
@@ -94,7 +97,7 @@ export function quotePosition(lease: Lease, price: bigint, now: number, config?:
     indexNow,
     flows: fs,
     total: totalOf(fs),
-    presentValues: fs.length === 0 ? [] : QUOTE_RATES.map((rate) => ({ rate, value: presentValue(fs, rate, now) })),
+    presentValues: presentValues.every((v) => Number.isFinite(v.value)) ? presentValues : [],
     irr: annualizedIrr(fs, price, now),
     risks,
     assumptions: [
